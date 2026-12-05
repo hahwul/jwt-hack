@@ -1746,9 +1746,9 @@ dependencies = [
 
 [[package]]
 name = "josekit"
-version = "0.10.4"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10d933e7101bcf70cec43045520e2c2dd1b1f5ba9bdd2f669ee8b4e0a2a67614"
+checksum = "84743b287035bddc457d0eb0f826166433eaf8ec9fc0af015151baf48bcd42a5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

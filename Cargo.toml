@@ -25,7 +25,7 @@ tokio = { version = "1.32", features = ["macros", "rt-multi-thread", "net", "syn
 hmac-sha256 = "1.1.14"
 chrono = "0.4"
 flate2 = "1.0"
-josekit = "0.10.3"
+josekit = "0.11.1"
 openssl = { version = "0.10", features = ["vendored"] }
 rmcp = { version = "3.0.1", features = ["server", "transport-io"] }
 dirs = "7.0"
