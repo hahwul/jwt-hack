@@ -31,7 +31,7 @@ rmcp = { version = "3.0.1", features = ["server", "transport-io"] }
 dirs = "7.0"
 crossterm = "0.29"
 ratatui = { version = "0.30", features = ["crossterm"] }
-ansi-to-tui = "8"
+ansi-to-tui = "9"
 gag = "1.0"
 toml = "1.0"
 axum = "0.8"
