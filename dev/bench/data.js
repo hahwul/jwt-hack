@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796700138691,
+  "lastUpdate": 1796700189075,
   "repoUrl": "https://github.com/hahwul/jwt-hack",
   "entries": {
     "jwt-hack benchmarks": [
@@ -263,6 +263,72 @@ window.BENCHMARK_DATA = {
             "name": "crack_brute_len3_lower",
             "value": 22846565,
             "range": "± 68091",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "249682f0808ba01cf1e8e7705b0d81112d5fbe25",
+          "message": "build(deps): bump ansi-to-tui from 8.0.1 to 9.0.0 (#372)\n\nBumps [ansi-to-tui](https://github.com/ratatui/ansi-to-tui) from 8.0.1 to 9.0.0.\n- [Release notes](https://github.com/ratatui/ansi-to-tui/releases)\n- [Changelog](https://github.com/ratatui/ansi-to-tui/blob/main/CHANGELOG.md)\n- [Commits](https://github.com/ratatui/ansi-to-tui/compare/v8.0.1...v9.0.0)\n\n---\nupdated-dependencies:\n- dependency-name: ansi-to-tui\n  dependency-version: 9.0.0\n  dependency-type: direct:production\n  update-type: version-update:semver-major\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-08T12:16:25+09:00",
+          "tree_id": "7425c6698795cd726c7965945cde9c70c890a410",
+          "url": "https://github.com/hahwul/jwt-hack/commit/249682f0808ba01cf1e8e7705b0d81112d5fbe25"
+        },
+        "date": 1796700188551,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "encode_hs256",
+            "value": 1038,
+            "range": "± 4",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "encode_hs256_compressed",
+            "value": 21820,
+            "range": "± 36",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "decode",
+            "value": 1252,
+            "range": "± 11",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256",
+            "value": 2445,
+            "range": "± 11",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256_fastpath",
+            "value": 1633,
+            "range": "± 4",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_dict_8_words",
+            "value": 13390,
+            "range": "± 138",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_brute_len3_lower",
+            "value": 28947063,
+            "range": "± 676534",
             "unit": "ns/iter"
           }
         ]
