@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795314392630,
+  "lastUpdate": 1796700138691,
   "repoUrl": "https://github.com/hahwul/jwt-hack",
   "entries": {
     "jwt-hack benchmarks": [
@@ -197,6 +197,72 @@ window.BENCHMARK_DATA = {
             "name": "crack_brute_len3_lower",
             "value": 26232731,
             "range": "± 55533",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "dd7e8d2216d04f6f0e027c471e35c934a739ebbc",
+          "message": "build(deps): bump josekit from 0.10.4 to 0.11.1 (#374)\n\nBumps [josekit](https://github.com/hidekatsu-izuno/josekit-rs) from 0.10.4 to 0.11.1.\n- [Commits](https://github.com/hidekatsu-izuno/josekit-rs/compare/v0.10.4...v0.11.1)\n\n---\nupdated-dependencies:\n- dependency-name: josekit\n  dependency-version: 0.11.1\n  dependency-type: direct:production\n  update-type: version-update:semver-minor\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-08T12:16:37+09:00",
+          "tree_id": "e02b28ed728b98b9c2ac338d7af801e21a6e1fa1",
+          "url": "https://github.com/hahwul/jwt-hack/commit/dd7e8d2216d04f6f0e027c471e35c934a739ebbc"
+        },
+        "date": 1796700138296,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "encode_hs256",
+            "value": 842,
+            "range": "± 4",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "encode_hs256_compressed",
+            "value": 17483,
+            "range": "± 46",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "decode",
+            "value": 937,
+            "range": "± 6",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256",
+            "value": 1812,
+            "range": "± 8",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256_fastpath",
+            "value": 1292,
+            "range": "± 3",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_dict_8_words",
+            "value": 10311,
+            "range": "± 62",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_brute_len3_lower",
+            "value": 22846565,
+            "range": "± 68091",
             "unit": "ns/iter"
           }
         ]
