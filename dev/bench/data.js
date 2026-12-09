@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796700189075,
+  "lastUpdate": 1796791530989,
   "repoUrl": "https://github.com/hahwul/jwt-hack",
   "entries": {
     "jwt-hack benchmarks": [
@@ -329,6 +329,72 @@ window.BENCHMARK_DATA = {
             "name": "crack_brute_len3_lower",
             "value": 28947063,
             "range": "± 676534",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "hahwul@gmail.com",
+            "name": "hahwul",
+            "username": "hahwul"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "239ad5754f0e6c00c0c8df57f58555a3df8685d5",
+          "message": "chore: clean up code comments (#377)\n\nRemove redundant comments, obsolete explanations, and prompt fragments. Keep the rationale for standards, compatibility, and implementation constraints.",
+          "timestamp": "2026-12-09T13:38:57+09:00",
+          "tree_id": "df0073472911a166cb4f28986b120c8b835b938a",
+          "url": "https://github.com/hahwul/jwt-hack/commit/239ad5754f0e6c00c0c8df57f58555a3df8685d5"
+        },
+        "date": 1796791530393,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "encode_hs256",
+            "value": 1060,
+            "range": "± 7",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "encode_hs256_compressed",
+            "value": 11864,
+            "range": "± 76",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "decode",
+            "value": 1223,
+            "range": "± 11",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256",
+            "value": 2300,
+            "range": "± 8",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256_fastpath",
+            "value": 1480,
+            "range": "± 7",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_dict_8_words",
+            "value": 11779,
+            "range": "± 108",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_brute_len3_lower",
+            "value": 26214076,
+            "range": "± 141260",
             "unit": "ns/iter"
           }
         ]
