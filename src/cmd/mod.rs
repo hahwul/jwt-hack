@@ -53,7 +53,7 @@ pub enum Commands {
         json: String,
 
         /// Secret key for HMAC algorithms (HS256, HS384, HS512)
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         secret: Option<String>,
 
         /// RSA, ECDSA, or EdDSA private key in PEM format for asymmetric algorithms
@@ -353,7 +353,15 @@ fn execute_server(host: &str, port: u16, api_key: Option<&str>, output_json: boo
 
 /// Parses command-line arguments and executes the appropriate command
 pub fn execute() {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            if error.kind() == clap::error::ErrorKind::DisplayHelp {
+                crate::printing::banner();
+            }
+            error.exit();
+        }
+    };
 
     // Load configuration. Its `default_*` values are applied below as fallbacks when
     // the corresponding CLI flag is not provided (CLI flags always take precedence).
