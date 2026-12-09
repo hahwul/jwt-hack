@@ -114,8 +114,7 @@ fn default_protocol() -> String {
 
 #[derive(Clone)]
 pub struct JwtHackServer {
-    // Populated by the #[tool_router] macro and consumed by rmcp internally;
-    // direct reads don't appear in this file.
+    // The #[tool_router] macro populates this field for rmcp.
     #[allow(dead_code)]
     tool_router: ToolRouter<JwtHackServer>,
 }
@@ -133,7 +132,6 @@ impl JwtHackServer {
         &self,
         Parameters(args): Parameters<DecodeArgs>,
     ) -> Result<CallToolResult, McpError> {
-        // Use existing decode functionality
         let decoded = crate::jwt::decode(&args.token);
 
         match decoded {
@@ -160,7 +158,6 @@ impl JwtHackServer {
         &self,
         Parameters(args): Parameters<EncodeArgs>,
     ) -> Result<CallToolResult, McpError> {
-        // Parse JSON claims
         let claims: serde_json::Value = match serde_json::from_str(&args.json) {
             Ok(c) => c,
             Err(e) => {
@@ -171,7 +168,6 @@ impl JwtHackServer {
             }
         };
 
-        // Build encoding options
         let key_data = if args.no_signature {
             crate::jwt::KeyData::None
         } else if let Some(ref secret) = args.secret {
@@ -182,9 +178,7 @@ impl JwtHackServer {
             )]));
         };
 
-        // For an unsigned token the algorithm must be "none"; otherwise the
-        // requested/default algorithm (e.g. HS256) is paired with KeyData::None and
-        // encode_with_options fails with "No key or secret provided".
+        // Unsigned tokens require alg:none when encoding with KeyData::None.
         let algorithm: &str = if args.no_signature {
             "none"
         } else {
@@ -213,10 +207,7 @@ impl JwtHackServer {
         Parameters(args): Parameters<VerifyArgs>,
     ) -> Result<CallToolResult, McpError> {
         if let Some(secret) = &args.secret {
-            // A 'none' token carries no signature. If a (non-empty) secret was supplied,
-            // verifying against it would silently ignore the secret — the classic
-            // alg:none bypass — so report the token as invalid instead, matching the CLI
-            // and REST verify surfaces.
+            // Reject unsigned tokens when a verification secret is supplied.
             if !secret.is_empty() {
                 if let Ok(decoded) = crate::jwt::decode(&args.token) {
                     let is_none = decoded
@@ -233,9 +224,6 @@ impl JwtHackServer {
                 }
             }
 
-            // Honor the advertised `validate_exp` option instead of silently ignoring
-            // it: route through verify_with_options so an expired token is reported as
-            // expired rather than "valid" when the caller asked for expiration checks.
             let options = crate::jwt::VerifyOptions {
                 key_data: crate::jwt::VerifyKeyData::Secret(secret),
                 validate_exp: args.validate_exp,
@@ -272,10 +260,7 @@ impl JwtHackServer {
         &self,
         Parameters(args): Parameters<CrackArgs>,
     ) -> Result<CallToolResult, McpError> {
-        // For MCP mode, we'll use a simplified approach without file I/O
-        // since we can't reliably access wordlist files
         if args.mode == "dict" {
-            // Use a built-in small wordlist for demo purposes
             let common_passwords = crate::config::COMMON_SECRETS;
 
             // An unsigned token has no secret; without this, "" "verifies" it (inspection mode).
@@ -302,7 +287,6 @@ impl JwtHackServer {
                 "✗ Dictionary attack failed. Secret not found in built-in wordlist.".to_string(),
             )]))
         } else if args.mode == "brute" {
-            // Resolve character set from preset or use provided chars
             let chars_to_use = if let Some(preset) = &args.preset {
                 match crate::cmd::crack::get_preset_chars(preset) {
                     Some(preset_chars) => preset_chars,
@@ -349,7 +333,6 @@ impl JwtHackServer {
                 .flatten()
                 .take(MCP_MAX_ATTEMPTS)
                 {
-                    // Limit attempts
                     if let Ok(is_valid) = crate::jwt::verify(&args.token, &combination) {
                         if is_valid {
                             return Ok(CallToolResult::success(vec![ContentBlock::text(format!(
@@ -439,7 +422,6 @@ impl ServerHandler for JwtHackServer {
 
 /// Execute the MCP server
 pub fn execute() {
-    // Set up async runtime for MCP server
     if let Err(e) = tokio::runtime::Runtime::new()
         .expect("failed to create tokio runtime")
         .block_on(run_mcp_server())
@@ -452,15 +434,12 @@ pub fn execute() {
 async fn run_mcp_server() -> Result<()> {
     crate::utils::log_info("Starting JWT-HACK MCP server...");
 
-    // Create the MCP server
     let service = JwtHackServer::new();
 
-    // Start the server with stdio transport
     let server = service.serve(stdio()).await?;
 
     crate::utils::log_info("MCP server started. Waiting for requests...");
 
-    // Wait for the server to complete
     server.waiting().await?;
 
     Ok(())
@@ -513,8 +492,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_encode_tool_no_signature_emits_none() {
-        // no_signature must produce an alg:none token, not fail because the default
-        // algorithm (HS256) was left paired with KeyData::None.
         let server = JwtHackServer::new();
         let args = EncodeArgs {
             json: r#"{"sub":"x"}"#.to_string(),
@@ -542,7 +519,6 @@ mod tests {
     #[tokio::test]
     async fn test_verify_tool_rejects_none_with_secret() {
         let server = JwtHackServer::new();
-        // Build an unsigned 'none' token.
         let options = crate::jwt::EncodeOptions {
             algorithm: "none",
             key_data: crate::jwt::KeyData::None,
@@ -578,7 +554,6 @@ mod tests {
     async fn test_crack_tool() {
         let server = JwtHackServer::new();
 
-        // Create a JWT with a known secret from our built-in list
         let test_token =
             crate::jwt::encode(&serde_json::json!({"test": "data"}), "secret", "HS256").unwrap();
 
@@ -597,7 +572,6 @@ mod tests {
         let call_result = result.unwrap();
         assert!(call_result.is_error != Some(true));
 
-        // Check that the content contains a meaningful response
         if let Some(content) = call_result.content.first() {
             if let Some(text) = content.as_text() {
                 assert!(

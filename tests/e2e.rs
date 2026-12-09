@@ -40,19 +40,15 @@ fn e2e_hs256_encode_dictionary_crack_verify() {
     let secret = "letmein";
     let claims = json!({"sub": "1234567890", "name": "Alice", "role": "admin"});
 
-    // Encode
     let token = jwt::encode(&claims, secret, "HS256").expect("encode");
     assert_eq!(jwt::detect_token_type(&token), jwt::TokenType::Jwt);
 
-    // Crack (dictionary)
     let found = dictionary_crack(&token, &["nope", "wrong", secret, "other"]);
     assert_eq!(found.as_deref(), Some(secret));
 
-    // Verify with the recovered secret succeeds, and a wrong one fails.
     assert!(jwt::verify(&token, secret).expect("verify ok"));
     assert!(!jwt::verify(&token, "not-the-secret").expect("verify wrong"));
 
-    // Decode round-trips the claims.
     let decoded = jwt::decode(&token).expect("decode");
     assert_eq!(decoded.claims["name"], "Alice");
     assert_eq!(decoded.claims["role"], "admin");
@@ -84,18 +80,15 @@ fn e2e_compressed_payload_roundtrip() {
     };
     let token = jwt::encode_with_options(&claims, &options).expect("encode compressed");
 
-    // Header advertises DEFLATE compression.
     let decoded = jwt::decode(&token).expect("decode");
     assert_eq!(
         decoded.header.get("zip").and_then(|v| v.as_str()),
         Some("DEF")
     );
 
-    // Claims survive the compress -> decode round-trip.
     assert_eq!(decoded.claims["sub"], "1234");
     assert_eq!(decoded.claims["data"], "a".repeat(200));
 
-    // Signature still verifies against the original secret.
     assert!(jwt::verify(&token, secret).expect("verify compressed"));
 }
 
@@ -116,11 +109,7 @@ fn e2e_none_algorithm_token() {
         Some("none")
     );
     assert_eq!(decoded.claims["sub"], "admin");
-    // A `none` token carries no signature. When a real secret is supplied, `verify`
-    // must NOT report it as validly signed — otherwise the tool itself would fall for
-    // the classic alg:none bypass (and its crack/JWKS paths would "find" bogus
-    // secrets / mark unsigned tokens VALID). With NO key (empty secret), the token is
-    // trivially accepted for inspection.
+    // With a key supplied, verification must reject unsigned tokens. Without a key, inspection is allowed.
     assert!(
         !jwt::verify(&token, "anything").expect("verify none w/ secret"),
         "alg:none must not verify against a provided secret"
@@ -150,7 +139,6 @@ fn e2e_jwe_direct_roundtrip() {
     let decrypted = jwt::decrypt_jwe(&token, key).expect("decrypt jwe");
     assert_eq!(decrypted, payload);
 
-    // The wrong key must not decrypt.
     let wrong = "ffffffffffffffffffffffffffffffff";
     assert!(jwt::decrypt_jwe(&token, wrong).is_err());
 }

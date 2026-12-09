@@ -55,7 +55,6 @@ pub fn estimate_remaining_time(progress_percent: f64, elapsed: Duration) -> Stri
 mod tests {
     use super::*;
     use std::io::Write;
-    // Removed std::fs::File as it's unused
     use std::time::Duration;
     use tempfile::NamedTempFile;
 
@@ -163,9 +162,6 @@ mod tests {
         assert_eq!(format_duration(Duration::from_secs(3661)), "01:01:01"); // 1 hour, 1 minute, 1 second
     }
 
-    // It seems format_duration(Duration::from_secs(0)) was not explicitly requested,
-    // but it's good practice. The underlying brute::format_time(0.0) is tested, which covers this.
-    // Adding one for Duration::ZERO for completeness of `format_duration` specific tests.
     #[test]
     fn test_format_duration_zero() {
         assert_eq!(format_duration(Duration::ZERO), "00:00:00");

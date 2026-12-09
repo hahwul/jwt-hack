@@ -51,8 +51,6 @@ impl From<ErrorKind> for JwtError {
     }
 }
 
-// JwtError is already convertible to anyhow::Error because it implements std::error::Error
-
 /// JWT Decoded token data
 #[derive(Debug, Clone)]
 pub struct DecodedToken {
@@ -160,9 +158,7 @@ fn ec_pem_to_pkcs8(pem: &str) -> Result<std::borrow::Cow<'_, str>> {
     if pem_is_encrypted(pem) {
         return Err(anyhow!(ENCRYPTED_PEM_MESSAGE));
     }
-    // Always pass a passphrase (empty). `private_key_from_pem` leaves OpenSSL's
-    // default UI installed, which opens the *terminal* and blocks on
-    // "Enter PEM pass phrase:" — hanging any non-interactive invocation.
+    // Pass an explicit empty passphrase to prevent OpenSSL from opening a terminal prompt.
     let ec = EcKey::private_key_from_pem_passphrase(pem.as_bytes(), b"")
         .map_err(|e| anyhow!("Failed to parse SEC1 EC private key: {}", e))?;
     let pkey =
@@ -248,7 +244,6 @@ pub fn encode(claims: &Value, secret: &str, alg_str: &str) -> Result<String> {
 pub fn encode_with_options(claims: &Value, options: &EncodeOptions) -> Result<String> {
     use std::collections::BTreeMap;
 
-    // Parse algorithm
     let algorithm = match options.algorithm.to_uppercase().as_str() {
         "HS256" => Algorithm::HS256,
         "HS384" => Algorithm::HS384,
@@ -259,12 +254,7 @@ pub fn encode_with_options(claims: &Value, options: &EncodeOptions) -> Result<St
         "ES256" => Algorithm::ES256,
         "ES384" => Algorithm::ES384,
         "ES512" => {
-            // ES512 is signed via josekit (jsonwebtoken can't represent it) and takes
-            // an early return here — BEFORE the `compress_payload` handling below. So
-            // requesting compression with ES512 would silently produce an
-            // *uncompressed* token while callers still reported `compress: true`.
-            // Compression is only implemented for HS256 (see `encode_compressed_jwt`),
-            // so reject it explicitly instead of quietly ignoring the flag.
+            // josekit handles ES512 separately, so reject compression before returning from this branch.
             if options.compress_payload {
                 return Err(anyhow!(
                     "Payload compression is not supported for ES512 (only HS256)"
@@ -290,15 +280,10 @@ pub fn encode_with_options(claims: &Value, options: &EncodeOptions) -> Result<St
         return encode_compressed_jwt(claims, options, algorithm);
     }
 
-    // Standard JWT encoding without compression
     let mut header = Header::new(algorithm);
     if let Some(params) = &options.header_params {
         for (key, value) in params {
-            // Map recognized header fields onto the typed `Header`, and serialize any
-            // other custom parameter through the flattened `extras` map so it is
-            // actually written into the encoded token. Previously every header except
-            // `typ`/`cty` was silently dropped on this (signed, non-compressed) path,
-            // which made `--header kid=...` a no-op and broke targeted-field cracking.
+            // Store custom fields in extras so they survive header serialization.
             match *key {
                 "typ" => header.typ = Some(value.to_string()),
                 "cty" => header.cty = Some(value.to_string()),
@@ -316,9 +301,7 @@ pub fn encode_with_options(claims: &Value, options: &EncodeOptions) -> Result<St
         }
     }
 
-    // Handle "none" algorithm specially
     if options.algorithm.to_uppercase() == "NONE" {
-        // For "none", we create the token without a signature
         let mut header_map = BTreeMap::new();
         header_map.insert("alg".to_string(), Value::String("none".to_string()));
         header_map.insert("typ".to_string(), Value::String("JWT".to_string()));
@@ -351,7 +334,6 @@ pub fn encode_with_options(claims: &Value, options: &EncodeOptions) -> Result<St
         return Ok(format!("{encoded_header}.{encoded_claims}."));
     }
 
-    // Create encoding key based on the key data
     let encoding_key = match &options.key_data {
         KeyData::Secret(secret) => match algorithm {
             Algorithm::HS256 | Algorithm::HS384 | Algorithm::HS512 => {
@@ -372,11 +354,7 @@ pub fn encode_with_options(claims: &Value, options: &EncodeOptions) -> Result<St
             | Algorithm::PS384
             | Algorithm::PS512 => EncodingKey::from_rsa_pem(pem.as_bytes())?,
             Algorithm::ES256 | Algorithm::ES384 => {
-                // jsonwebtoken's from_ec_pem accepts only PKCS#8 EC keys, but many
-                // tools (e.g. `openssl ecparam -genkey`) emit the SEC1 "EC PRIVATE
-                // KEY" form. Normalize so ES256/ES384 accept the same keys ES512
-                // (signed via josekit) already does, instead of failing with an
-                // opaque InvalidKeyFormat.
+                // Normalize SEC1 EC keys to PKCS#8 for jsonwebtoken.
                 let normalized = ec_pem_to_pkcs8(pem)?;
                 EncodingKey::from_ec_pem(normalized.as_bytes())?
             }
@@ -412,7 +390,6 @@ pub fn encode_with_options(claims: &Value, options: &EncodeOptions) -> Result<St
         }
     };
 
-    // Encode JWT token
     let token = jsonwebtoken::encode(&header, claims, &encoding_key)?;
     Ok(token)
 }
@@ -425,11 +402,7 @@ fn encode_compressed_jwt(
 ) -> Result<String> {
     use std::collections::BTreeMap;
 
-    // Create header with compression indicator. The `alg` name must be the
-    // canonical, case-sensitive registered value (RFC 7515 §4.1.1) — writing the
-    // raw `--algorithm` string verbatim emitted headers like `"alg":"hs256"`,
-    // which conforming JWT libraries reject, while the uncompressed encoder
-    // normalized the same input to `HS256`.
+    // Use the registered, case-sensitive alg name (RFC 7515 §4.1.1).
     let alg_name = if options.algorithm.eq_ignore_ascii_case("none") {
         "none".to_string()
     } else {
@@ -452,11 +425,9 @@ fn encode_compressed_jwt(
         }
     }
 
-    // Serialize and compress the payload
     let claims_json = serde_json::to_string(claims)?;
     let compressed_payload = compression::compress_deflate(claims_json.as_bytes())?;
 
-    // Encode header and payload
     let header_json = serde_json::to_string(&header_map)?;
     let encoded_header =
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(header_json.as_bytes());
@@ -469,10 +440,8 @@ fn encode_compressed_jwt(
         return Ok(format!("{encoded_header}.{encoded_payload}."));
     }
 
-    // Create message to sign
     let message = format!("{encoded_header}.{encoded_payload}");
 
-    // Sign the message
     let mut signature = match &options.key_data {
         KeyData::Secret(secret) => match algorithm {
             Algorithm::HS256 => {
@@ -486,8 +455,6 @@ fn encode_compressed_jwt(
                 // computing the MAC over the compressed segment; not yet implemented.
                 return Err(anyhow!("HS384/HS512 with compression not yet supported"));
             }
-            // A secret was supplied but the requested algorithm is not HMAC;
-            // saying "HMAC algorithms require a secret key" here was misleading.
             other => {
                 return Err(anyhow!(
                     "Payload compression is not supported for {:?} (only HS256)",
@@ -502,7 +469,6 @@ fn encode_compressed_jwt(
         }
     };
 
-    // Encode signature
     let encoded_signature = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&signature);
     signature.zeroize();
 
@@ -523,7 +489,6 @@ pub fn detect_token_type(token: &str) -> TokenType {
 
 /// Decode a JWE token without decrypting its payload
 pub fn decode_jwe(token: &str) -> Result<DecodedJweToken> {
-    // Split the token and validate JWE format (5 parts)
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 5 {
         return Err(anyhow!(
@@ -532,7 +497,6 @@ pub fn decode_jwe(token: &str) -> Result<DecodedJweToken> {
         ));
     }
 
-    // Extract and decode header
     let header_b64 = parts[0];
     let header_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(header_b64)
@@ -540,7 +504,6 @@ pub fn decode_jwe(token: &str) -> Result<DecodedJweToken> {
     let header_str = String::from_utf8(header_bytes)?;
     let header: HashMap<String, Value> = serde_json::from_str(&header_str)?;
 
-    // Extract algorithm and encryption method from header
     let alg_value = header
         .get("alg")
         .ok_or_else(|| anyhow!("Missing 'alg' in JWE header"))?;
@@ -570,7 +533,6 @@ pub fn decode_jwe(token: &str) -> Result<DecodedJweToken> {
 
 /// Decode a JWT token without verifying its signature
 pub fn decode(token: &str) -> Result<DecodedToken> {
-    // Split the token and handle potential errors
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() < 2 {
         return Err(anyhow!(
@@ -579,7 +541,6 @@ pub fn decode(token: &str) -> Result<DecodedToken> {
         ));
     }
 
-    // Extract header
     let header_b64 = parts[0];
     let header_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(header_b64)
@@ -587,7 +548,6 @@ pub fn decode(token: &str) -> Result<DecodedToken> {
     let header_str = String::from_utf8(header_bytes)?;
     let header: HashMap<String, Value> = serde_json::from_str(&header_str)?;
 
-    // Extract algorithm
     let alg_value = header
         .get("alg")
         .ok_or_else(|| anyhow!("Missing 'alg' in header"))?;
@@ -595,24 +555,15 @@ pub fn decode(token: &str) -> Result<DecodedToken> {
         .as_str()
         .ok_or_else(|| anyhow!("'alg' is not a string"))?;
 
-    // Map the header `alg` to a jsonwebtoken `Algorithm`. `decode` performs no
-    // verification — it exists to *inspect* a token — so it must succeed even for
-    // algorithms jsonwebtoken cannot represent: `none`, `ES512` (which this tool
-    // signs via josekit), or an exotic/attacker-chosen value. Previously such
-    // tokens were rejected outright, which meant `jwt-hack decode` could not read
-    // an ES512 token it had itself produced, nor inspect malformed attack tokens.
-    // The true `alg` is preserved in the returned `header`; the `algorithm` field
-    // falls back to an HS256 sentinel that callers needing the real value must
-    // read from the header instead (see [`DecodedToken::alg_str`]).
+    // Inspection accepts algorithms jsonwebtoken cannot represent.
+    // Read the original header via DecodedToken::alg_str when the exact value matters.
     let algorithm = algorithm_from_str(alg_str).unwrap_or(Algorithm::HS256);
 
-    // Extract payload (claims)
     let payload_b64 = parts[1];
     let payload_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(payload_b64)
         .map_err(|_| anyhow!("Invalid payload encoding"))?;
 
-    // Check if payload is compressed
     let is_compressed = header
         .get("zip")
         .and_then(|v| v.as_str())
@@ -620,7 +571,6 @@ pub fn decode(token: &str) -> Result<DecodedToken> {
         .unwrap_or(false);
 
     let payload_str = if is_compressed {
-        // Decompress the payload
         let decompressed_bytes = compression::decompress_deflate(&payload_bytes)
             .map_err(|e| anyhow!("Failed to decompress payload: {}", e))?;
         String::from_utf8(decompressed_bytes)?
@@ -881,18 +831,9 @@ fn verify_signature(
 
 /// Verify a JWT token with advanced options
 pub fn verify_with_options(token: &str, options: &VerifyOptions) -> Result<bool> {
-    // Try to decode the token without validation
     let decoded_token = decode(token)?;
 
-    // Handle "none" algorithm specially. A `none` token carries NO signature, so it
-    // can never be cryptographically verified against a key. Returning `Ok(true)`
-    // unconditionally here is the classic alg:none bypass: callers that supply a real
-    // secret/key (the crack loops, `jwks verify`, the REST/MCP crack endpoints) would
-    // treat an unsigned token as validly signed — "finding" a bogus secret or
-    // reporting every JWKS key as VALID. Only report `true` when NO key material was
-    // supplied, i.e. the caller is merely inspecting an unsigned token (the `verify`
-    // command passes an empty secret for that case). When a key IS present, an
-    // unsigned token is not validly signed against it, so return `false`.
+    // Allow inspection of unsigned tokens only when the caller supplies no key material.
     if let Some(alg) = decoded_token.header.get("alg") {
         if let Some(alg_str) = alg.as_str() {
             if alg_str.eq_ignore_ascii_case("none") {
@@ -906,19 +847,13 @@ pub fn verify_with_options(token: &str, options: &VerifyOptions) -> Result<bool>
         }
     }
 
-    // `decode` tolerates algorithms jsonwebtoken cannot represent by storing an
-    // HS256 sentinel in `decoded_token.algorithm`. Verification must not silently
-    // treat such a token as HS256, so reject anything whose real `alg` isn't a
-    // verifiable signature algorithm (e.g. `ES512`, or a garbage value) with a
-    // clear error rather than a misleading "signature invalid".
+    // Read the original alg because decode uses HS256 as a placeholder for unknown algorithms.
     let raw_alg = decoded_token
         .header
         .get("alg")
         .and_then(|v| v.as_str())
         .unwrap_or_default();
-    // ES512 cannot be represented by jsonwebtoken's `Algorithm` enum, so it is
-    // verified through josekit — mirroring how this tool *signs* ES512. Without
-    // this branch the tool could produce ES512 tokens it was then unable to verify.
+    // josekit handles ES512 because jsonwebtoken's Algorithm enum lacks it.
     if raw_alg.eq_ignore_ascii_case("ES512") {
         return verify_es512(token, &decoded_token.claims, options);
     }
@@ -933,11 +868,7 @@ pub fn verify_with_options(token: &str, options: &VerifyOptions) -> Result<bool>
         ));
     }
 
-    // Split the token. A JWS in compact serialization is EXACTLY three segments
-    // (`header.payload.signature`). Accepting `>= 3` let a malformed 4+-segment
-    // token through: the extra segments were silently ignored and, if `header.
-    // payload.signature` happened to be a valid token, the whole malformed string
-    // was reported as validly signed. Require exactly three segments.
+    // Compact JWS requires exactly three segments.
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 3 {
         return Err(anyhow!(
@@ -946,11 +877,9 @@ pub fn verify_with_options(token: &str, options: &VerifyOptions) -> Result<bool>
         ));
     }
 
-    // Get message and signature parts
     let message = format!("{}.{}", parts[0], parts[1]);
     let signature_b64 = parts[2];
 
-    // If signature is empty, it's likely a "none" algorithm token
     if signature_b64.is_empty() {
         return Ok(false);
     }
@@ -982,8 +911,7 @@ fn public_key_pem(pem: &str) -> Result<std::borrow::Cow<'_, str>> {
     if pem_is_encrypted(pem) {
         return Err(anyhow!(ENCRYPTED_PEM_MESSAGE));
     }
-    // Always pass a passphrase (empty) so OpenSSL never falls back to its default
-    // UI, which would block on an "Enter PEM pass phrase:" terminal prompt.
+    // Pass an explicit empty passphrase to prevent OpenSSL from opening a terminal prompt.
     Ok(
         match PKey::private_key_from_pem_passphrase(pem.as_bytes(), b"")
             .and_then(|key| key.public_key_to_pem())
@@ -1075,9 +1003,7 @@ fn verify_es512(token: &str, claims: &Value, options: &VerifyOptions) -> Result<
         return Ok(false);
     }
 
-    // Claims come from `decode`, which transparently inflates a `zip:"DEF"`
-    // payload; parsing the raw signed bytes here dropped the time checks entirely
-    // for a compressed ES512 token.
+    // Use the decoded claims so time validation also works for compressed payloads.
     validate_time_claims(claims, options)?;
 
     Ok(true)
@@ -1088,7 +1014,6 @@ pub fn decrypt_jwe(token: &str, key: &str) -> Result<String> {
     use aes_gcm::aead::{Aead, KeyInit, Payload};
     use aes_gcm::{Aes128Gcm, Aes256Gcm};
 
-    // Parse the JWE token to validate structure
     let decoded = decode_jwe(token)?;
 
     // Only support direct encryption mode for now
@@ -1216,17 +1141,14 @@ pub fn decrypt_jwe(token: &str, key: &str) -> Result<String> {
 pub fn detect_jwe_misconfigurations(decoded: &DecodedJweToken) -> Vec<String> {
     let mut issues = Vec::new();
 
-    // Check for weak algorithms
     if decoded.algorithm == "none" {
         issues.push("⚠️  Algorithm set to 'none' - encryption bypass possible".to_string());
     }
 
-    // Check for direct encryption with potentially weak keys
     if decoded.algorithm == "dir" && decoded.encrypted_key.is_empty() {
         issues.push("ℹ️  Direct encryption mode - vulnerable to key brute force".to_string());
     }
 
-    // Check for missing or weak encryption algorithms
     match decoded.encryption.as_str() {
         "A128GCM" => issues.push("⚠️  128-bit encryption - consider using A256GCM".to_string()),
         "A128CBC-HS256" => issues
@@ -1238,7 +1160,6 @@ pub fn detect_jwe_misconfigurations(decoded: &DecodedJweToken) -> Vec<String> {
         _ => {}
     }
 
-    // Check for compression (CRIME-like attacks)
     if let Some(zip_value) = decoded.header.get("zip") {
         if zip_value.as_str() == Some("DEF") {
             issues.push(
@@ -1264,7 +1185,6 @@ pub fn detect_jwe_misconfigurations(decoded: &DecodedJweToken) -> Vec<String> {
         }
     }
 
-    // Check authentication tag
     if !decoded.tag.is_empty() {
         match base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&decoded.tag) {
             Ok(tag_bytes) => {
@@ -1294,7 +1214,6 @@ fn encode_with_josekit_jwt(
     use josekit::jwk::alg::ec::{EcCurve, EcKeyPair};
     use josekit::jws::{JwsHeader, ES512};
 
-    // Create header
     let mut header = JwsHeader::new();
     header.set_algorithm(alg_str);
     header.set_token_type("JWT");
@@ -1404,7 +1323,6 @@ pub fn encode_jwe(
 ) -> Result<String> {
     use josekit::jwe::{serialize_compact, JweHeader};
 
-    // Create header
     let mut header = JweHeader::new();
 
     // Get the encrypter based on key management algorithm
@@ -1539,15 +1457,14 @@ pub fn decrypt_jwe_with_josekit(token: &str, key_mgmt: JweKeyManagement) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::Engine; // For base64 specific tests
+    use base64::Engine;
     use chrono::{Duration, Utc};
     use serde_json::json;
     use std::collections::HashMap;
     use std::fs;
 
-    // Simplified placeholders for key constants
     const RSA_PRIVATE_KEY_PEM_PATH: &str = "src/jwt/test_rsa_private.pem";
-    const RSA_PUBLIC_KEY_PEM_PATH: &str = "src/jwt/test_rsa_public.pem"; // Added for verify tests
+    const RSA_PUBLIC_KEY_PEM_PATH: &str = "src/jwt/test_rsa_public.pem";
     const EC_PRIVATE_KEY_PEM_PATH: &str = "src/jwt/test_ec_private.pem";
     const ED25519_PRIVATE_KEY_PEM_PATH: &str = "src/jwt/test_ed25519_private.pem";
 
@@ -1632,14 +1549,6 @@ mod tests {
         let result = encode_with_options(&claims, &options);
         // Expecting an error here because the key is a placeholder
         assert!(result.is_err());
-
-        // If we had a valid key, we would verify the token like this:
-        // assert!(result.is_ok());
-        // let token_str = result.unwrap();
-        // let decoded_result = decode(&token_str);
-        // assert!(decoded_result.is_ok());
-        // let decoded_token = decoded_result.unwrap();
-        // assert_eq!(decoded_token.header.get("alg").unwrap().as_str().unwrap(), "RS256");
     }
 
     #[test]
@@ -1657,14 +1566,6 @@ mod tests {
         let result = encode_with_options(&claims, &options);
         // Expecting an error here because the key is a placeholder
         assert!(result.is_err());
-
-        // If we had a valid key, we would verify the token like this:
-        // assert!(result.is_ok());
-        // let token_str = result.unwrap();
-        // let decoded_result = decode(&token_str);
-        // assert!(decoded_result.is_ok());
-        // let decoded_token = decoded_result.unwrap();
-        // assert_eq!(decoded_token.header.get("alg").unwrap().as_str().unwrap(), "ES256");
     }
 
     #[test]
@@ -1714,14 +1615,6 @@ mod tests {
         let result = encode_with_options(&claims, &options);
         // Expecting an error here because the key is a placeholder
         assert!(result.is_err());
-
-        // If we had a valid key, we would verify the token like this:
-        // assert!(result.is_ok());
-        // let token_str = result.unwrap();
-        // let decoded_result = decode(&token_str);
-        // assert!(decoded_result.is_ok());
-        // let decoded_token = decoded_result.unwrap();
-        // assert_eq!(decoded_token.header.get("alg").unwrap().as_str().unwrap(), "EdDSA");
     }
 
     #[test]
@@ -1729,7 +1622,7 @@ mod tests {
         let claims = json!({"user": "test_none"});
         let options = EncodeOptions {
             algorithm: "none",
-            key_data: KeyData::None, // KeyData::None might not be the correct way if your lib expects a secret even for none
+            key_data: KeyData::None,
             header_params: None,
             compress_payload: false,
         };
@@ -1789,85 +1682,7 @@ mod tests {
             decoded_token.header.get("alg").unwrap().as_str().unwrap(),
             "HS256"
         );
-        // Note: jsonwebtoken library might handle 'kid' specially and it might not appear in the main header map
-        // depending on how `jsonwebtoken::Header` serializes additional fields.
-        // The current implementation of `encode_with_options` for "HS256" directly uses `jsonwebtoken::encode`
-        // which populates `header.kid` if "kid" is in `header_params`.
-        // However, the provided `decode` function in `mod.rs` parses the header into a generic HashMap.
-        // If "kid" is treated specially by `jsonwebtoken::Header` during serialization, it might not be in this HashMap.
-        // For this test, we'll check for "custom_param" which should definitely be there if not a standard JWT header field.
-        // The prompt says "verify the custom parameter is present in the header".
-        // The current `encode_with_options` only specifically handles "typ" and "cty" for the `Header` struct.
-        // Other params are expected to be handled by `jsonwebtoken::encode`.
-        // Let's re-check how `encode_with_options` handles `header_params` for non-"none" algs.
-        // It adds "typ" and "cty" to `header.typ` and `header.cty`. Other params are NOT explicitly added to `header` fields
-        // before calling `jsonwebtoken::encode`. The `jsonwebtoken` crate itself will include standard fields like `kid`
-        // if they are part of its `Header` struct and present in the passed `Header` object.
-        // Our current `encode_with_options` for non-"none" does:
-        // ```
-        // let mut header = Header::new(algorithm);
-        // if let Some(params) = &options.header_params {
-        //     for (key, value) in params {
-        //         match *key {
-        //             "typ" => header.typ = Some(value.to_string()),
-        //             "cty" => header.cty = Some(value.to_string()),
-        //             // "kid" would need header.kid = Some(value.to_string())
-        //             _ => { /* Other headers will be handled by jsonwebtoken */ }
-        //         }
-        //     }
-        // }
-        // jsonwebtoken::encode(&header, claims, &encoding_key)?;
-        // ```
-        // This means `jsonwebtoken::encode` would need to know about "kid" to put it in the header struct it serializes.
-        // If "kid" is in `options.header_params` but not explicitly assigned to `header.kid`, it might not be encoded.
-        // Let's assume for now that `jsonwebtoken` handles `kid` if it's in the `Header` struct passed to it.
-        // The `decode` function parses into a `HashMap`, so if `kid` was encoded, it should be there.
-        // However, the provided `encode_with_options` does *not* set `header.kid`.
-        // So "kid" will *not* be in the final encoded header unless `jsonwebtoken` itself adds it from some other source (unlikely).
 
-        // Let's test "custom_param" as per the reasoning above.
-        // The `jsonwebtoken` crate will only serialize fields defined in its `Header` struct.
-        // Custom parameters not part of the standard JWT header struct are typically not automatically
-        // serialized into the protected header by `jsonwebtoken::encode` unless the `Header` struct has an 'extra' field (like a map).
-        // The `jsonwebtoken::Header` struct does *not* have a generic map for extra parameters.
-        // THEREFORE, "custom_param" will NOT be encoded by the current `encode_with_options` logic.
-        // The test, as written in the prompt, would fail for "custom_param".
-        //
-        // Given the current implementation of `encode_with_options`:
-        // It only sets `header.typ` and `header.cty`.
-        // For `alg="none"`, it manually constructs the header JSON, so custom params *would* be included there.
-        // For other algorithms, it relies on `jsonwebtoken::Header` which doesn't have arbitrary extra fields.
-        //
-        // Let's adjust the test to what *should* work with the current code:
-        // 1. Test that "typ" from header_params is correctly set.
-        // 2. For "none" alg, custom params *are* included, so that part of the code works differently.
-        // The prompt specifically asks for a "custom parameter" with HS256. This will currently fail.
-        // I will write the test to reflect the prompt's expectation for "kid",
-        // but acknowledge it might fail due to `encode_with_options` not setting `header.kid`.
-        // The prompt also implies "custom_param" should be there.
-
-        // Let's simplify and test for "kid" as it's a standard JWT header field.
-        // The current `encode_with_options` does NOT explicitly map `header_params["kid"]` to `header.kid`.
-        // The `jsonwebtoken` crate's `Header` struct has a `kid: Option<String>`.
-        // If `header.kid` is `Some(...)`, `jsonwebtoken::encode` will include it.
-        // Our code does not set `header.kid`. So "kid" will not be in the header.
-
-        // The prompt implies `header_params` are *additional* parameters.
-        // The `jsonwebtoken` crate's `Header` struct itself contains fields like `typ`, `alg`, `cty`, `jku`, `jwk`, `kid`, `x5u`, `x5c`, `x5t`, `x5t_s256`.
-        // If `header_params` contains one of these standard keys, `encode_with_options` should ideally map it to the corresponding field in `jsonwebtoken::Header`.
-        // The current code only does this for `typ` and `cty`.
-
-        // For this test, let's focus on a truly custom one and see what the current `encode_with_options` does.
-        // As established, it won't be included for HS256.
-        // The "none" algo path *does* include all params from `header_params`.
-        // This means the test for `header_params` should ideally use the "none" algorithm if we want to see custom params through.
-        // Or, `encode_with_options` needs to be modified for HS256 etc. to serialize all `header_params` into the header.
-        // Given the constraints, I will test for "kid" and expect it *not* to be there for HS256,
-        // which highlights a potential discrepancy between expectation and implementation for non-"none" algs.
-        // However, the prompt says "verify the custom parameter is present". This is tricky.
-
-        // Let's assume the intention is that *standard recognized fields* in `header_params` like "kid" or "cty" should work.
-        // Our code handles "cty". Let's test that.
         let mut header_params_for_cty = HashMap::new();
         header_params_for_cty.insert("cty", "test_content_type");
 
@@ -1896,15 +1711,6 @@ mod tests {
             "test_content_type"
         );
 
-        // Now for the "kid" as per prompt, knowing it likely won't be there with current HS256 path.
-        // To fulfill the prompt's spirit of testing `header_params` with a custom-like field,
-        // and given "kid" is standard but not auto-mapped by our current `encode_with_options` for HS256:
-        // The most direct interpretation of "verify the custom parameter is present" for HS256
-        // would require `encode_with_options` to be more aggressive in populating `jsonwebtoken::Header`
-        // or for `jsonwebtoken::Header` to support arbitrary custom fields (which it doesn't directly).
-
-        // The "none" algorithm path in `encode_with_options` *does* correctly add all `header_params`.
-        // Let's test `header_params` with "none" algorithm as that path directly serializes them.
         let mut header_params_for_none = HashMap::new();
         header_params_for_none.insert("kid", "test_key_id_for_none");
         header_params_for_none.insert("custom_field", "custom_value_for_none");
@@ -2070,12 +1876,8 @@ mod tests {
 
         let token_str_one_dot = "only.onepart";
         let decode_result_one_dot = decode(token_str_one_dot);
-        // For "only.onepart", parts.len() is 2. decode() will attempt to decode "only" as header.
-        // "only" is not valid base64url. The decode of "only" might produce some bytes,
-        // but String::from_utf8(bytes) will likely fail.
+        // The first segment decodes to invalid UTF-8.
         assert!(decode_result_one_dot.is_err(), "Expected error for 'only.onepart' due to invalid header content (not base64url or not utf8 after decode)");
-        // The error could be "Invalid header encoding" if base64 decode fails, or a UTF8 error if that fails.
-        // Checking for either part of the message or just is_err() is fine.
         if let Some(err) = decode_result_one_dot.err() {
             assert!(
                 err.to_string().contains("Invalid header encoding")
@@ -2197,12 +1999,7 @@ mod tests {
 
     #[test]
     fn test_verify_rs256_token_correct_key() {
-        // This test uses a placeholder public key.
-        // DecodingKey::from_rsa_pem is expected to fail, leading to an Err result.
-        // This tests the pathway, not successful crypto verification.
-        // This test currently expects failure because we use placeholder keys.
-        // 1. Encode a token (this will likely fail with placeholder private key)
-        // For the purpose of testing verify_with_options structure, we can create a "valid-looking" token string.
+        // The placeholder RSA key is expected to fail PEM decoding.
         let header = json!({"alg": "RS256", "typ": "JWT"});
         let claims = json!({"user": "test_rs256_verify"});
         let encoded_header =
@@ -2213,10 +2010,8 @@ mod tests {
             base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("fake_signature");
         let token_str = format!("{encoded_header}.{encoded_claims}.{fake_signature}");
 
-        // 2. Attempt to verify with placeholder public key
         let public_key_pem_string = fs::read_to_string(RSA_PUBLIC_KEY_PEM_PATH)
             .unwrap_or_else(|_| String::from("-----BEGIN PUBLIC KEY-----\nTHIS IS A SHORT PLACEHOLDER PUBLIC KEY.\nWILL BE REPLACED LATER IF NEEDED.\n-----END PUBLIC KEY-----"));
-        // .expect("Should have been able to read the RSA public key file - create src/jwt/test_rsa_public.pem with placeholder content");
 
         let options_verify = VerifyOptions {
             key_data: VerifyKeyData::PublicKeyPem(&public_key_pem_string),
@@ -2226,9 +2021,6 @@ mod tests {
         };
 
         let result = verify_with_options(&token_str, &options_verify);
-        // Expecting an error because the public key is a placeholder and not valid PEM,
-        // or if it were valid, the signature wouldn't match.
-        // The underlying jsonwebtoken crate's `decode_from_rsa_pem` would fail.
         assert!(
             result.is_err(),
             "Verification should fail with placeholder RSA public key. Result was: {result:?}"
@@ -2370,7 +2162,6 @@ mod tests {
             result.is_err(),
             "Verification of expired token should return an error. Result: {result:?}"
         );
-        // You could also check the specific error kind if desired, e.g., result.unwrap_err().kind() == ErrorKind::ExpiredSignature
     }
 
     #[test]
@@ -2428,7 +2219,7 @@ mod tests {
         let options_verify = VerifyOptions {
             key_data: VerifyKeyData::Secret("secret_nbf_not_yet_valid"),
             validate_nbf: true,
-            validate_exp: false, // Explicitly set to false
+            validate_exp: false,
             ..Default::default()
         };
         let result = verify_with_options(&token_str, &options_verify);
@@ -2437,15 +2228,11 @@ mod tests {
             result.is_err(),
             "Verification of not-yet-valid nbf token should return an error. Result: {result:?}"
         );
-        // You could also check the specific error kind if desired, e.g., result.unwrap_err().kind() == ErrorKind::ImmatureSignature
     }
 
     #[test]
     fn test_verify_es256_token_pathway() {
-        // This test checks the pathway for ES256 verification.
-        // It uses a placeholder public key and a manually constructed token string.
-        // True cryptographic verification is expected to fail (return Err)
-        // because jsonwebtoken::DecodingKey::from_ec_pem will fail with a placeholder PEM.
+        // The placeholder EC key is expected to fail PEM decoding.
         let header = json!({"alg": "ES256", "typ": "JWT"});
         let claims = json!({"user": "test_es256_verify"});
         let encoded_header =
@@ -2505,10 +2292,8 @@ mod tests {
         let token = result.unwrap();
         let decoded = decode(&token).expect("Decoding compressed token should succeed");
 
-        // Verify the header contains the zip parameter
         assert_eq!(decoded.header.get("zip").unwrap().as_str().unwrap(), "DEF");
 
-        // Verify the payload was properly decompressed
         assert_eq!(decoded.claims, claims);
     }
 
@@ -2531,20 +2316,17 @@ mod tests {
         let token = result.unwrap();
         let decoded = decode(&token).expect("Decoding compressed HS256 token should succeed");
 
-        // Verify the header contains the zip parameter
         assert_eq!(decoded.header.get("zip").unwrap().as_str().unwrap(), "DEF");
         assert_eq!(
             decoded.header.get("alg").unwrap().as_str().unwrap(),
             "HS256"
         );
 
-        // Verify the payload was properly decompressed
         assert_eq!(decoded.claims, claims);
     }
 
     #[test]
     fn test_decode_compressed_token() {
-        // Create a compressed token first
         let claims = json!({"user": "testuser", "role": "admin", "permissions": ["read", "write", "delete"]});
         let options = EncodeOptions {
             algorithm: "none",
@@ -2567,7 +2349,6 @@ mod tests {
         let claims = json!({"sub": "test", "exp": (chrono::Utc::now() + chrono::Duration::hours(1)).timestamp()});
         let secret = "test_secret_for_compression";
 
-        // Create compressed token
         let options = EncodeOptions {
             algorithm: "HS256",
             key_data: KeyData::Secret(secret),
@@ -2577,7 +2358,6 @@ mod tests {
         let token =
             encode_with_options(&claims, &options).expect("Failed to create compressed token");
 
-        // Verify the token
         let verify_options = VerifyOptions {
             key_data: VerifyKeyData::Secret(secret),
             validate_exp: false,
@@ -2801,7 +2581,6 @@ mod tests {
         let parts: Vec<&str> = jwe_token.split('.').collect();
         assert_eq!(parts.len(), 5, "JWE token should have 5 parts");
 
-        // Verify it can be decoded back
         let decode_result = decode_jwe(&jwe_token);
         assert!(
             decode_result.is_ok(),
@@ -2845,7 +2624,6 @@ mod tests {
         let parts: Vec<&str> = token.split('.').collect();
         assert_eq!(parts.len(), 3, "JWT should have 3 parts");
 
-        // Verify the header
         let header_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .decode(parts[0])
             .expect("Header should decode");
@@ -3023,7 +2801,6 @@ mod tests {
         )
         .expect("Direct JWE encoding should succeed");
 
-        // Verify structure
         let parts: Vec<&str> = jwe_token.split('.').collect();
         assert_eq!(parts.len(), 5, "JWE should have 5 parts");
 
@@ -3049,7 +2826,6 @@ mod tests {
         )
         .expect("RSA-OAEP JWE encoding should succeed");
 
-        // Verify structure
         let parts: Vec<&str> = jwe_token.split('.').collect();
         assert_eq!(parts.len(), 5, "JWE should have 5 parts");
 
@@ -3113,7 +2889,6 @@ mod tests {
         let key_128 = "0123456789012345"; // 16 bytes for A128KW
         let key_256 = "01234567890123456789012345678901"; // 32 bytes for A256KW
 
-        // Test A128KW
         let jwe_token = encode_jwe(
             payload,
             JweKeyManagement::A128kw(key_128),
@@ -3129,7 +2904,6 @@ mod tests {
             "A128KW round-trip should preserve payload"
         );
 
-        // Test A256KW
         let jwe_token = encode_jwe(
             payload,
             JweKeyManagement::A256kw(key_256),

@@ -727,7 +727,6 @@ fn check_weak_secret(
     decoded: &jwt::DecodedToken,
     options: &ScanOptions,
 ) -> Result<VulnerabilityResult> {
-    // Only check HMAC algorithms
     let alg_str = decoded
         .header
         .get("alg")
@@ -743,7 +742,6 @@ fn check_weak_secret(
         });
     }
 
-    // Use provided wordlist or common passwords
     let common_secrets = crate::config::COMMON_SECRETS;
 
     let secrets_to_test: Vec<String> = if let Some(ref wordlist_path) = options.wordlist {
@@ -1225,7 +1223,6 @@ fn check_sensitive_claims(decoded: &jwt::DecodedToken) -> Result<VulnerabilityRe
         if !(12..=19).contains(&digits.len()) {
             return false;
         }
-        // Luhn check.
         let mut sum = 0u32;
         let mut alt = false;
         for d in digits.iter().rev() {
@@ -1297,7 +1294,6 @@ fn check_sensitive_claims(decoded: &jwt::DecodedToken) -> Result<VulnerabilityRe
             severity: Severity::Info,
         }
     } else {
-        // De-duplicate and cap output.
         findings.sort();
         findings.dedup();
         let shown = findings
@@ -1836,7 +1832,6 @@ mod tests {
 
     #[test]
     fn test_check_none_algorithm_vulnerable() {
-        // Create a token with HS256 (not none)
         let token = create_test_token("HS256", "secret");
         let decoded = jwt::decode(&token).unwrap();
 
@@ -1848,14 +1843,12 @@ mod tests {
 
     #[test]
     fn test_check_weak_secret() {
-        // Create a token with a weak secret
         let token = create_test_token("HS256", "secret");
         let decoded = jwt::decode(&token).unwrap();
         let options = ScanOptions::default();
 
         let result = check_weak_secret(&token, &decoded, &options).unwrap();
 
-        // Should find "secret" as a weak password
         assert!(result.vulnerable);
         assert!(result.details.contains("secret"));
     }
@@ -2078,13 +2071,11 @@ mod tests {
 
     #[test]
     fn test_check_none_algorithm_positive() {
-        // Create a token with 'none' algorithm
         let token = create_test_token("none", "");
         let decoded = jwt::decode(&token).unwrap();
 
         let result = check_none_algorithm(&token, &decoded).unwrap();
 
-        // Should be vulnerable
         assert!(result.vulnerable);
         assert_eq!(result.name, "None Algorithm");
         assert_eq!(result.severity, Severity::Critical);

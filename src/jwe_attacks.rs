@@ -44,7 +44,6 @@ pub fn detect_padding_oracle_vulnerability(token: &str) -> Result<Vec<String>> {
         warnings.push("⚠️  RSA key wrapping - may be vulnerable to timing attacks".to_string());
     }
 
-    // Check authentication tag length
     if !decoded.tag.is_empty() {
         if let Ok(tag_bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&decoded.tag)
         {
@@ -68,7 +67,6 @@ pub fn generate_padding_oracle_payloads(token: &str) -> Result<Vec<String>> {
     let decoded = jwt::decode_jwe(token)?;
     let mut payloads = Vec::new();
 
-    // Only generate payloads for CBC mode
     if !decoded.encryption.contains("CBC") {
         return Err(anyhow!(
             "Padding oracle attacks only apply to CBC mode encryption"
@@ -87,7 +85,6 @@ pub fn generate_padding_oracle_payloads(token: &str) -> Result<Vec<String>> {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&decoded.ciphertext)?;
     let iv_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&decoded.iv)?;
 
-    // Helper to reassemble a JWE token from parts
     let reassemble = |header: &str, ek: &str, iv: &str, ct: &str, tag: &str| -> String {
         format!("{header}.{ek}.{iv}.{ct}.{tag}")
     };
@@ -192,7 +189,6 @@ pub fn analyze_response_for_oracle_with_baseline(
 ) -> Vec<String> {
     let mut indicators = Vec::new();
 
-    // Check for timing differences (potential timing side-channel)
     match baseline_times_ms {
         Some(baselines) if baselines.len() >= 2 => {
             let n = baselines.len() as f64;
@@ -225,7 +221,6 @@ pub fn analyze_response_for_oracle_with_baseline(
         }
     }
 
-    // Check for detailed error messages that leak information
     if let Some(msg) = error_message {
         let msg_lower = msg.to_lowercase();
         if msg_lower.contains("padding") {
@@ -243,7 +238,6 @@ pub fn analyze_response_for_oracle_with_baseline(
         }
     }
 
-    // Analyze status codes
     match status_code {
         400 => indicators.push("Status 400 - Bad Request (common for padding errors)".to_string()),
         401 => indicators.push("Status 401 - Unauthorized (may indicate MAC failure)".to_string()),
@@ -295,7 +289,6 @@ mod tests {
 
     #[test]
     fn test_detect_gcm_mode_not_vulnerable() {
-        // GCM mode header: {"alg":"dir","enc":"A256GCM"}
         let jwe_token = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
         let result = detect_padding_oracle_vulnerability(jwe_token);
         assert!(result.is_ok());
@@ -310,7 +303,6 @@ mod tests {
 
     #[test]
     fn test_generate_padding_oracle_payloads_gcm_rejected() {
-        // GCM mode should be rejected for padding oracle payloads
         let jwe_token = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
         let result = generate_padding_oracle_payloads(jwe_token);
         assert!(

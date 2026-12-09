@@ -101,7 +101,6 @@ impl App {
         for line in text.lines {
             self.output_lines.lines.push(line);
         }
-        // Auto-scroll to bottom
         self.scroll_to_bottom();
     }
 
@@ -164,8 +163,6 @@ impl App {
 
     fn scroll_to_bottom(&mut self) {
         let total = self.output_lines.lines.len();
-        // We'll let the UI renderer handle the actual scroll calculation
-        // Setting to a large value means "auto-scroll to bottom"
         self.scroll_offset = total;
     }
 
@@ -179,7 +176,6 @@ impl App {
         if len > MAX_OUTPUT_LINES {
             let drop = len - MAX_OUTPUT_LINES;
             self.output_lines.lines.drain(0..drop);
-            // Keep auto-scroll anchored near the (new) bottom.
             self.scroll_offset = self.scroll_offset.saturating_sub(drop);
         }
     }
@@ -196,7 +192,6 @@ pub fn execute() {
     match run_tui() {
         Ok(()) => {}
         Err(e) => {
-            // Make sure terminal is restored on error
             let _ = disable_raw_mode();
             let _ = execute!(io::stdout(), LeaveAlternateScreen);
             utils::log_error(format!("Shell error: {e}"));
@@ -205,11 +200,8 @@ pub fn execute() {
 }
 
 fn run_tui() -> io::Result<()> {
-    // Install a panic hook that restores the terminal before the default hook runs,
-    // so an unexpected panic in the event loop never leaves the user in raw mode on
-    // the alternate screen (which would otherwise require a manual `reset`). This is
-    // the reliable cleanup path under the release profile's panic = "abort" setting,
-    // where unwinding-based cleanup does not run.
+    // Restore the terminal in the panic hook because release builds use panic = "abort"
+    // and skip cleanup during unwinding.
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = disable_raw_mode();
@@ -217,7 +209,6 @@ fn run_tui() -> io::Result<()> {
         previous_hook(info);
     }));
 
-    // Setup terminal
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
@@ -226,24 +217,16 @@ fn run_tui() -> io::Result<()> {
 
     let mut app = App::new();
 
-    // Channel for receiving async command output
     let (tx, rx) = mpsc::channel::<AsyncResult>();
 
-    // Main event loop
     loop {
-        // Bound the output buffer before each frame so a long session can't grow it
-        // without limit (the whole buffer is cloned per frame in the renderer).
+        // Bound the output buffer because the renderer clones it for each frame.
         app.enforce_output_cap();
-        // Don't draw while a background crack/scan is redirecting global stdout —
-        // our frame's escape sequences would be captured into its buffer, freezing
-        // the TUI and corrupting the captured output. The last frame (e.g. "Cracking
-        // in background...") stays on screen until the capture finishes; input is
-        // still polled below so the shell stays responsive.
+        // Pause rendering during stdout capture to keep terminal frames out of captured output.
         if !capture::capture_in_progress() {
             terminal.draw(|frame| ui::render(frame, &app))?;
         }
 
-        // Check for async results (non-blocking)
         if let Ok(result) = rx.try_recv() {
             app.push_output(result.output);
             app.push_output_raw(""); // blank line
@@ -261,10 +244,8 @@ fn run_tui() -> io::Result<()> {
         }
     }
 
-    // Save history
     app.history.save();
 
-    // Restore terminal
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
@@ -277,11 +258,9 @@ struct AsyncResult {
 }
 
 fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
-    // Handle completion mode keys first
     if let AppMode::Completing(_) = &app.mode {
         match key.code {
             KeyCode::Tab => {
-                // Cycle to next completion
                 if let AppMode::Completing(ref mut state) = app.mode {
                     state.next();
                     let (new_input, new_cursor) = state.apply();
@@ -291,7 +270,6 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
                 return;
             }
             KeyCode::BackTab => {
-                // Cycle to previous completion
                 if let AppMode::Completing(ref mut state) = app.mode {
                     state.prev();
                     let (new_input, new_cursor) = state.apply();
@@ -316,30 +294,24 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
             _ => {
                 // Any other key exits completion mode
                 app.mode = AppMode::Normal;
-                // Fall through to handle the key normally
             }
         }
     }
 
     match (key.modifiers, key.code) {
-        // Ctrl+C — exit
         (KeyModifiers::CONTROL, KeyCode::Char('c')) => {
             app.should_quit = true;
         }
-        // Ctrl+A — move cursor to start
         (KeyModifiers::CONTROL, KeyCode::Char('a')) => {
             app.cursor_position = 0;
         }
-        // Ctrl+E — move cursor to end
         (KeyModifiers::CONTROL, KeyCode::Char('e')) => {
             app.cursor_position = app.input.len();
         }
-        // Ctrl+U — clear input
         (KeyModifiers::CONTROL, KeyCode::Char('u')) => {
             app.input.clear();
             app.cursor_position = 0;
         }
-        // Ctrl+W — delete word backward
         (KeyModifiers::CONTROL, KeyCode::Char('w')) if app.cursor_position > 0 => {
             let before = &app.input[..app.cursor_position];
             let trimmed = before.trim_end();
@@ -348,14 +320,11 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
             app.input = format!("{}{}", &app.input[..new_end], after);
             app.cursor_position = new_end;
         }
-        // Enter — execute command
         (_, KeyCode::Enter) => {
             let line = app.input.trim().to_string();
             if !line.is_empty() {
                 app.push_command_echo(&line);
-                // Never persist commands that carry secrets (`set secret ...`,
-                // `set private_key ...`) — the history is written to a plaintext file
-                // under the user's config dir.
+                // Keep commands that contain secrets out of the plaintext history file.
                 if !is_sensitive_command(&line) {
                     app.history.add(&line);
                 }
@@ -366,10 +335,8 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
                 app.history_draft = None;
             }
         }
-        // Tab — trigger completion
         (_, KeyCode::Tab) => {
             if let Some(state) = completion::compute_completions(&app.input, app.cursor_position) {
-                // Apply first completion immediately
                 let (new_input, new_cursor) = state.apply();
                 app.input = new_input;
                 app.cursor_position = new_cursor;
@@ -378,7 +345,6 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
                 }
             }
         }
-        // Up arrow — history navigate up
         (_, KeyCode::Up) => {
             if let Some(entry) = app.history.navigate_up() {
                 let previous_input = std::mem::replace(&mut app.input, entry.to_owned());
@@ -388,7 +354,6 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
                 app.cursor_position = app.input.len();
             }
         }
-        // Down arrow — history navigate down
         (_, KeyCode::Down) => match app.history.navigate_down() {
             Some(entry) => {
                 app.input = entry.to_string();
@@ -406,41 +371,33 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
                 app.cursor_position -= c.len_utf8();
             }
         }
-        // Right arrow — step forward one whole character
         (_, KeyCode::Right) if app.cursor_position < app.input.len() => {
             if let Some(c) = app.input[app.cursor_position..].chars().next() {
                 app.cursor_position += c.len_utf8();
             }
         }
-        // Home
         (_, KeyCode::Home) => {
             app.cursor_position = 0;
         }
-        // End
         (_, KeyCode::End) => {
             app.cursor_position = app.input.len();
         }
-        // Page Up — scroll output up
         (_, KeyCode::PageUp) => {
             let scroll_amount = app.visible_height();
             app.scroll_offset = app.scroll_offset.saturating_sub(scroll_amount);
         }
-        // Page Down — scroll output down
         (_, KeyCode::PageDown) => {
             app.scroll_offset += app.visible_height();
         }
-        // Backspace — remove the whole character before the cursor
         (_, KeyCode::Backspace) if app.cursor_position > 0 => {
             if let Some(c) = app.input[..app.cursor_position].chars().next_back() {
                 app.cursor_position -= c.len_utf8();
                 app.input.remove(app.cursor_position);
             }
         }
-        // Delete — remove the character at the cursor (cursor stays on a char boundary)
         (_, KeyCode::Delete) if app.cursor_position < app.input.len() => {
             app.input.remove(app.cursor_position);
         }
-        // Character input — advance by the byte length of the inserted character
         (_, KeyCode::Char(c)) => {
             app.input.insert(app.cursor_position, c);
             app.cursor_position += c.len_utf8();
@@ -448,8 +405,6 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
         _ => {}
     }
 }
-
-// ---------- Command dispatch ----------
 
 const SET_KEYS: &[&str] = &["token", "secret", "algorithm", "private_key", "wordlist"];
 
@@ -493,7 +448,6 @@ fn handle_command(line: &str, app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
         }
     }
 
-    // blank line after command output
     app.push_output_raw("");
 }
 
@@ -591,13 +545,11 @@ fn render_show(app: &mut App) {
         .lines
         .push(Line::from(Span::styled("  Session", bold_style)));
 
-    // Algorithm
     app.output_lines.lines.push(Line::from(vec![
         Span::styled("    Algorithm:   ", dim_style),
         Span::styled(app.session.algorithm.clone(), default_style),
     ]));
 
-    // Token
     let token_display = app
         .session
         .token
@@ -614,7 +566,6 @@ fn render_show(app: &mut App) {
         Span::styled(token_display, token_style),
     ]));
 
-    // Secret
     let (secret_display, s_style) = if app.session.secret.is_some() {
         ("****".to_string(), default_style)
     } else {
@@ -625,7 +576,6 @@ fn render_show(app: &mut App) {
         Span::styled(secret_display, s_style),
     ]));
 
-    // Private key
     let (pk_display, pk_style) = app
         .session
         .private_key
@@ -637,7 +587,6 @@ fn render_show(app: &mut App) {
         Span::styled(pk_display, pk_style),
     ]));
 
-    // Wordlist
     let (wl_display, wl_style) = app
         .session
         .wordlist
@@ -912,7 +861,6 @@ mod tests {
         assert!(is_sensitive_command("set secret hunter2"));
         assert!(is_sensitive_command("  SET   Secret   hunter2  "));
         assert!(is_sensitive_command("set private_key /path/to/key.pem"));
-        // Everything else is fine to record.
         assert!(!is_sensitive_command("set token eyJ..."));
         assert!(!is_sensitive_command("set algorithm HS256"));
         assert!(!is_sensitive_command("decode eyJ..."));
@@ -930,7 +878,6 @@ mod tests {
         }
         app.enforce_output_cap();
         assert_eq!(app.output_lines.lines.len(), MAX_OUTPUT_LINES);
-        // Oldest lines are the ones dropped; the newest must remain.
         let last = app.output_lines.lines.last().unwrap();
         let text: String = last.spans.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(text, format!("line {}", MAX_OUTPUT_LINES + 500 - 1));
@@ -1059,7 +1006,6 @@ mod tests {
         let mut app = App::new();
         let (tx, _rx) = mpsc::channel();
         handle_command("set unknown value", &mut app, &tx);
-        // Should not panic, error is in output
     }
 
     #[test]
@@ -1067,7 +1013,6 @@ mod tests {
         let mut app = App::new();
         let (tx, _rx) = mpsc::channel();
         handle_command("set token", &mut app, &tx);
-        // Should not panic, error is in output
     }
 
     #[test]
@@ -1092,7 +1037,6 @@ mod tests {
         let (tx, _rx) = mpsc::channel();
         handle_command("unknown_cmd", &mut app, &tx);
         assert!(!app.should_quit);
-        // Error should be in output
     }
 
     #[test]
@@ -1137,7 +1081,6 @@ mod tests {
         let mut app = App::new();
         let (tx, _rx) = mpsc::channel();
         handle_command("decode", &mut app, &tx);
-        // Should produce error output
         assert!(!app.output_lines.lines.is_empty());
     }
 
@@ -1188,8 +1131,6 @@ mod tests {
         assert_eq!(app.output_lines.lines.len(), 3);
     }
 
-    // ---- Command execution tests ----
-
     #[test]
     fn test_handle_command_encode_runs() {
         let mut app = App::new();
@@ -1198,7 +1139,6 @@ mod tests {
         let before = app.output_lines.lines.len();
         handle_command("encode {\"sub\":\"1\"}", &mut app, &tx);
         assert!(!app.should_quit);
-        // Encoding should not mutate session state and should produce output.
         assert_eq!(app.session.secret.as_deref(), Some("shellsecret"));
         assert!(app.output_lines.lines.len() > before);
     }
@@ -1262,7 +1202,6 @@ mod tests {
         let mut app = App::new();
         let (tx, _rx) = mpsc::channel();
         handle_command(&format!("crack {token}"), &mut app, &tx);
-        // Should not block or quit; a background message is shown immediately.
         assert!(!app.should_quit);
         assert!(!app.output_lines.lines.is_empty());
     }

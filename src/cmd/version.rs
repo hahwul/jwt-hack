@@ -30,7 +30,6 @@ mod tests {
 
     #[test]
     fn test_execute_no_panic() {
-        // Simply test that execute() does not panic
         let result = std::panic::catch_unwind(|| {
             execute();
         });

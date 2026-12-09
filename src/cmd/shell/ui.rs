@@ -62,7 +62,6 @@ fn render_title_bar(frame: &mut Frame, app: &App, area: Rect) {
             .add_modifier(Modifier::BOLD),
     );
 
-    // Right side: session indicators
     let alg = Span::styled(
         format!(" {} ", app.session.algorithm),
         Style::default().fg(Color::Green),
@@ -82,7 +81,6 @@ fn render_title_bar(frame: &mut Frame, app: &App, area: Rect) {
         Span::styled("○secret", Style::default().fg(Color::DarkGray))
     };
 
-    // Build the right-side string to calculate padding
     let right_text = format!(
         " {} │ {} │ {} ",
         app.session.algorithm,
@@ -99,10 +97,7 @@ fn render_title_bar(frame: &mut Frame, app: &App, area: Rect) {
     );
 
     let left_text = " jwt-hack shell ";
-    // Measure both sides in *visible columns*, not UTF-8 bytes: `right_text`
-    // contains box-drawing (`│`) and status (`●`/`○`) glyphs that are 3 bytes but
-    // 1 column each, so `str::len()` over-counted the right side by 6 columns and
-    // the dim rule fell short, leaving a gap before the right-aligned indicators.
+    // Measure visible columns because the status glyphs occupy multiple UTF-8 bytes.
     let padding_len = title_rule_width(area.width, left_text, &right_text);
     let padding = Span::raw("─".repeat(padding_len as usize));
 
@@ -122,7 +117,6 @@ fn render_title_bar(frame: &mut Frame, app: &App, area: Rect) {
         Span::raw(" "),
     ]);
 
-    // Suppress unused variable warning
     let _ = padding;
 
     frame.render_widget(
@@ -144,7 +138,6 @@ fn render_output_area(frame: &mut Frame, app: &App, area: Rect) {
     let total_lines = output_text.lines.len();
     let visible_height = area.height as usize;
 
-    // Calculate scroll offset: auto-scroll to bottom unless user scrolled up
     let max_scroll = total_lines.saturating_sub(visible_height);
     let scroll = if app.scroll_offset > max_scroll {
         max_scroll
@@ -205,7 +198,6 @@ fn render_completion_popup(
     let popup_width = state.candidates.iter().map(|c| c.len()).max().unwrap_or(10) as u16 + 4; // +4 for borders and padding
     let popup_width = popup_width.min(input_area.width);
 
-    // Position popup above the input area
     let popup_area = Rect::new(
         input_area.x + 1,
         input_area.y.saturating_sub(popup_height),
@@ -265,30 +257,25 @@ mod tests {
 
     #[test]
     fn test_title_rule_width_counts_visible_columns_not_bytes() {
-        // The right side mixes ASCII with 3-byte, 1-column glyphs (│, ●). The rule
-        // width must be computed from visible columns so it fills the gap exactly.
+        // The status glyphs occupy one terminal column each.
         let left = " jwt-hack shell "; // 16 columns, all ASCII
         let right = " HS256 │ JWT │ ●secret "; // 23 columns, 29 bytes
         let width = 80u16;
 
         let cols = title_rule_width(width, left, right);
-        // Correct: 80 - 16 - 23 = 41 columns of rule.
         assert_eq!(cols, 41);
 
-        // Rule + both sides must exactly fill the terminal width (no gap/overflow).
         assert_eq!(
             cols as usize + left.chars().count() + right.chars().count(),
             width as usize
         );
 
-        // Guard against the old byte-length regression, which would have used 29.
         let byte_based = width.saturating_sub(left.len() as u16 + right.len() as u16);
         assert_ne!(cols, byte_based);
     }
 
     #[test]
     fn test_title_rule_width_saturates_on_narrow_terminal() {
-        // A terminal narrower than the fixed labels must not underflow.
         assert_eq!(
             title_rule_width(4, " jwt-hack shell ", " HS256 │ JWT │ ●secret "),
             0

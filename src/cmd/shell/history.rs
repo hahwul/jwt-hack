@@ -33,7 +33,6 @@ impl History {
                     .filter(|l| !l.is_empty())
                     .map(|l| l.to_string())
                     .collect();
-                // Trim to max
                 if self.entries.len() > self.max_entries {
                     let start = self.entries.len() - self.max_entries;
                     self.entries = self.entries[start..].to_vec();
@@ -57,9 +56,7 @@ impl History {
         if entry.is_empty() {
             return;
         }
-        // Remove duplicate if it exists at the end
         if self.entries.last().map(|e| e.as_str()) == Some(&entry) {
-            // skip duplicate
         } else {
             self.entries.push(entry);
         }
@@ -188,7 +185,6 @@ mod tests {
         h.add("first");
         h.navigate_up();
         h.reset_navigation();
-        // After reset, navigate_up should go to the last entry again
         assert_eq!(h.navigate_up(), Some("first"));
     }
 }

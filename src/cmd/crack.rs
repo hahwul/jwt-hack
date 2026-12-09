@@ -132,7 +132,6 @@ pub fn execute_json(
 
 /// Execute the crack command with options struct
 fn execute_with_options(options: &CrackOptions, emit_output: bool) {
-    // Handle targeted field cracking mode
     if let Some(target_field) = options.target_field {
         if let Err(e) = crack_target_field(options, target_field, emit_output) {
             if emit_output {
@@ -142,7 +141,6 @@ fn execute_with_options(options: &CrackOptions, emit_output: bool) {
         return;
     }
 
-    // Detect if this is a JWE token
     let token_type = jwt::detect_token_type(options.token);
     let is_jwe = token_type == jwt::TokenType::Jwe;
 
@@ -173,7 +171,6 @@ fn execute_with_options(options: &CrackOptions, emit_output: bool) {
             utils::log_error("e.g jwt-hack crack {JWT_CODE} -w {WORDLIST}");
         }
     } else if options.mode == "brute" {
-        // Resolve the character set to use - preset takes priority over chars
         let chars_to_use = if let Some(preset) = options.preset {
             match get_preset_chars(preset) {
                 Some(preset_chars) => {
@@ -354,13 +351,11 @@ fn run_parallel_crack(
 
     pool.install(|| {
         candidates.par_chunks(CHUNK_SIZE).for_each(|chunk| {
-            // Fast lock-free check before processing chunk
             if found_flag.load(Ordering::Relaxed) {
                 return;
             }
 
             for candidate in chunk {
-                // Lock-free early exit check
                 if found_flag.load(Ordering::Relaxed) {
                     break;
                 }
@@ -585,7 +580,6 @@ fn crack_dictionary(
     } else {
         None
     };
-    // Show a spinner while loading/processing batches
     let loading_pb = multi
         .as_ref()
         .map(|multi| multi.add(theme::spinner("Processing wordlist...")));
@@ -596,9 +590,7 @@ fn crack_dictionary(
 
     let pool = build_thread_pool(concurrency, power, "dictionary")?;
 
-    // Process the wordlist in streaming batches so we never hold the entire
-    // file in memory at once.  For huge lists (rockyou ≈ 14 GB) this drops
-    // peak RSS from 14+ GB to ~2-3 MB while keeping rayon workers fed.
+    // Stream batches to bound memory usage independently of the wordlist size.
     const DICT_BATCH_SIZE: usize = 100_000;
 
     let mut word_batch: Vec<String> = Vec::with_capacity(DICT_BATCH_SIZE);
@@ -609,7 +601,6 @@ fn crack_dictionary(
         word_batch.clear();
         line_buf.clear();
 
-        // Fill one batch
         let mut batch_bytes: u64 = 0;
         for _ in 0..DICT_BATCH_SIZE {
             line_buf.clear();
@@ -625,7 +616,6 @@ fn crack_dictionary(
                 Err(_) => break, // genuine IO error
             };
             batch_bytes += n as u64;
-            // Trim trailing newline / carriage return
             let word = String::from_utf8_lossy(&line_buf)
                 .trim_end_matches(['\n', '\r'])
                 .to_string();
@@ -941,21 +931,18 @@ fn crack_target_field(
         None
     };
 
-    // Decode the original token to get header and claims
     let decoded =
         jwt::decode(options.token).map_err(|e| anyhow::anyhow!("Failed to decode token: {e}"))?;
 
     let header = decoded.header;
     let claims = decoded.claims;
 
-    // Determine algorithm from header
     let alg = header
         .get("alg")
         .and_then(|v| v.as_str())
         .unwrap_or("HS256")
         .to_string();
 
-    // Determine if field is in header or payload
     let field_location = if header.contains_key(target_field) {
         "header"
     } else if claims.get(target_field).is_some() {
@@ -1005,7 +992,6 @@ fn crack_target_field(
         }
     }
 
-    // Generate candidates based on mode
     if options.mode != "dict" && options.mode != "brute" {
         if emit_output {
             utils::log_error(format!("Invalid mode for target field: {}", options.mode));
@@ -1022,7 +1008,6 @@ fn crack_target_field(
     let attempts = Arc::new(AtomicUsize::new(0));
     let pool = build_thread_pool(options.concurrency, options.power, "target-field")?;
 
-    // Convert header HashMap to a shareable form
     let header_map: std::collections::HashMap<String, String> = header
         .iter()
         .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
@@ -1341,7 +1326,6 @@ fn run_target_field_crack(
 
                     match jwt::encode_with_options(modified_claims, &encode_options) {
                         Ok(new_token) => {
-                            // Check if the token with this field value produces a matching signature
                             let original_parts: Vec<&str> = original_token.split('.').collect();
                             let new_parts: Vec<&str> = new_token.split('.').collect();
 
@@ -1392,16 +1376,13 @@ mod tests {
     use std::path::PathBuf;
     use tempfile::NamedTempFile;
 
-    // Helper function to create a test JWT token with HS256 algorithm
     fn create_test_token(secret: &str) -> String {
-        // Create simple claims
         let claims = json!({
             "sub": "1234567890",
             "name": "Test User",
             "iat": 1516239022
         });
 
-        // Create options with the given secret
         let options = crate::jwt::EncodeOptions {
             algorithm: "HS256",
             key_data: crate::jwt::KeyData::Secret(secret),
@@ -1409,11 +1390,9 @@ mod tests {
             compress_payload: false,
         };
 
-        // Encode token
         crate::jwt::encode_with_options(&claims, &options).expect("Failed to create test token")
     }
 
-    // Helper function to create a temporary wordlist file for testing
     fn create_temp_wordlist(words: &[&str]) -> NamedTempFile {
         let file = NamedTempFile::new().expect("Failed to create temp file");
         let mut file_handle = file.reopen().expect("Failed to open temp file");
@@ -1425,10 +1404,8 @@ mod tests {
 
     #[test]
     fn test_execute_no_panic() {
-        // Create a test token with a known secret
         let token = create_test_token("test_secret");
 
-        // Test that execute doesn't panic with valid parameters
         let result = std::panic::catch_unwind(|| {
             execute(
                 &token,
@@ -1454,10 +1431,8 @@ mod tests {
 
     #[test]
     fn test_execute_with_options_dict_no_wordlist() {
-        // Create a test token
         let token = create_test_token("test_secret");
 
-        // Create options without a wordlist
         let options = CrackOptions {
             token: &token,
             mode: "dict",
@@ -1473,7 +1448,6 @@ mod tests {
             pattern: &None,
         };
 
-        // Execute should handle the missing wordlist without panicking
         let result = std::panic::catch_unwind(|| {
             execute_with_options(&options, false);
         });
@@ -1524,10 +1498,8 @@ mod tests {
 
     #[test]
     fn test_execute_with_invalid_mode() {
-        // Create a test token
         let token = create_test_token("test_secret");
 
-        // Create options with invalid mode
         let options = CrackOptions {
             token: &token,
             mode: "invalid_mode",
@@ -1543,7 +1515,6 @@ mod tests {
             pattern: &None,
         };
 
-        // Execute should handle the invalid mode without panicking
         let result = std::panic::catch_unwind(|| {
             execute_with_options(&options, false);
         });
@@ -1556,17 +1527,14 @@ mod tests {
 
     #[test]
     fn test_crack_dictionary_with_matching_word() {
-        // Create a test token with a known secret that will be in our wordlist
         let secret = "correct_secret";
         let token = create_test_token(secret);
 
-        // Create a temporary wordlist file with the correct secret
         let wordlist = create_temp_wordlist(&[
             "wrong1", "wrong2", secret, // The correct secret
             "wrong3",
         ]);
 
-        // Test that dictionary cracking finds the secret
         let path_buf = PathBuf::from(wordlist.path());
         let result = crack_dictionary(
             &token, &path_buf, 2,     // Small concurrency for test
@@ -1577,19 +1545,14 @@ mod tests {
         );
 
         assert!(result.is_ok(), "crack_dictionary should not fail");
-
-        // Clean up is automatic when wordlist goes out of scope
     }
 
     #[test]
     fn test_crack_dictionary_with_no_match() {
-        // Create a test token with a secret that won't be in our wordlist
         let token = create_test_token("secret_not_in_list");
 
-        // Create a temporary wordlist file without the correct secret
         let wordlist = create_temp_wordlist(&["wrong1", "wrong2", "wrong3"]);
 
-        // Test that dictionary cracking handles no match without error
         let path_buf = PathBuf::from(wordlist.path());
         let result = crack_dictionary(
             &token, &path_buf, 2,     // Small concurrency for test
@@ -1603,8 +1566,6 @@ mod tests {
             result.is_ok(),
             "crack_dictionary should not fail when no match is found"
         );
-
-        // Clean up is automatic when wordlist goes out of scope
     }
 
     #[test]
@@ -1690,11 +1651,9 @@ mod tests {
 
     #[test]
     fn test_crack_bruteforce_simple() {
-        // For this test, we'll use a very short secret that can be found quickly
         let secret = "ab";
         let token = create_test_token(secret);
 
-        // Test with minimal parameters to avoid long test runs
         let result = crack_bruteforce(
             &token, "abc", // Very limited charset
             1,     // min length
@@ -1742,10 +1701,8 @@ mod tests {
     #[test]
     #[ignore] // This test would take too long for regular test runs
     fn test_crack_bruteforce_no_match() {
-        // Create a test token with a secret that won't be found in our limited search
         let token = create_test_token("longsecret123");
 
-        // Test with parameters that will not find the secret
         let result = crack_bruteforce(
             &token, "abc", // Limited charset that doesn't contain digits
             1,     // min length
@@ -1765,7 +1722,6 @@ mod tests {
 
     #[test]
     fn test_get_preset_chars() {
-        // Test valid presets
         assert_eq!(
             get_preset_chars("az"),
             Some("abcdefghijklmnopqrstuvwxyz".to_string())
@@ -1784,7 +1740,6 @@ mod tests {
             Some("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".to_string())
         );
 
-        // Test ascii preset contains expected characters
         let ascii_chars = get_preset_chars("ascii").unwrap();
         assert!(ascii_chars.contains(" "));
         assert!(ascii_chars.contains("!"));
@@ -1793,7 +1748,6 @@ mod tests {
         assert!(ascii_chars.contains("A"));
         assert!(ascii_chars.contains("a"));
 
-        // Test invalid preset
         assert_eq!(get_preset_chars("invalid"), None);
         assert_eq!(get_preset_chars(""), None);
     }
@@ -1802,7 +1756,6 @@ mod tests {
     fn test_execute_with_preset() {
         let token = create_test_token("ab");
 
-        // Test with 'az' preset - should find the secret "ab"
         let preset = Some("az".to_string());
         let options = CrackOptions {
             token: &token,
@@ -1833,7 +1786,6 @@ mod tests {
     fn test_execute_with_invalid_preset() {
         let token = create_test_token("secret");
 
-        // Test with invalid preset
         let preset = Some("invalid_preset".to_string());
         let options = CrackOptions {
             token: &token,
@@ -1864,7 +1816,6 @@ mod tests {
     fn test_execute_without_preset() {
         let token = create_test_token("ab");
 
-        // Test without preset - should use chars
         let options = CrackOptions {
             token: &token,
             mode: "brute",

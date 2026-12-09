@@ -781,15 +781,12 @@ mod tests {
         let explicit = Some(PathBuf::from("/tmp/explicit.txt"));
         let default = Some(PathBuf::from("/tmp/default.txt"));
 
-        // Explicit wordlist is used when no preset is requested.
         let resolved = resolve_crack_wordlist(&explicit, None, &default).unwrap();
         assert_eq!(resolved, explicit);
 
-        // Falls back to the configured default when neither is given.
         let resolved = resolve_crack_wordlist(&None, None, &default).unwrap();
         assert_eq!(resolved, default);
 
-        // No wordlist at all resolves to None.
         let resolved = resolve_crack_wordlist(&None, None, &None).unwrap();
         assert_eq!(resolved, None);
     }

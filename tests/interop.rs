@@ -33,7 +33,6 @@ fn interop_hs256_jwthack_encode_josekit_verify() {
     assert_eq!(payload["name"], "Alice");
     assert_eq!(payload["admin"], true);
 
-    // A wrong secret must be rejected by the other library too.
     let bad = HS256
         .verifier_from_bytes(b"ffffffffffffffffffffffffffffffff")
         .expect("verifier");
@@ -55,11 +54,9 @@ fn interop_hs256_josekit_encode_jwthack_verify() {
         .expect("josekit signer");
     let token = josekit::jws::serialize_compact(&payload, &header, &signer).expect("josekit sign");
 
-    // jwt-hack verifies the josekit-produced token.
     assert!(jwt::verify(&token, secret).expect("jwt-hack verify"));
     assert!(!jwt::verify(&token, "wrong").expect("jwt-hack verify wrong"));
 
-    // jwt-hack decodes the josekit-produced claims.
     let decoded = jwt::decode(&token).expect("jwt-hack decode");
     assert_eq!(decoded.claims["name"], "Bob");
     assert_eq!(decoded.claims["sub"], "42");

@@ -116,7 +116,6 @@ where
 {
     let file = wordlist_file(dir, preset);
 
-    // A byte-identical cached copy already exists -> skip the download entirely.
     if cached_and_valid(dir, preset) {
         return Ok(file);
     }
@@ -228,7 +227,6 @@ mod tests {
 
     #[test]
     fn test_sha256_hex_known_vector() {
-        // Empty input has a well-known SHA-256 digest.
         assert_eq!(
             sha256_hex(b""),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -251,7 +249,6 @@ mod tests {
             Ok(b"secret\npassword\nletmein\n".to_vec())
         };
 
-        // First call downloads and writes the cache + sidecar.
         let path = ensure_wordlist_in(preset, &dir, downloader).unwrap();
         assert!(path.exists());
         assert_eq!(calls.get(), 1);
@@ -259,7 +256,6 @@ mod tests {
         assert!(contents.contains("letmein"));
         assert!(sha_sidecar(&dir, preset).exists());
 
-        // Second call reuses the cache and does NOT invoke the downloader.
         let path2 = ensure_wordlist_in(preset, &dir, |_url| {
             calls.set(calls.get() + 1);
             Ok(b"SHOULD-NOT-BE-CALLED".to_vec())
@@ -311,7 +307,6 @@ mod tests {
 
         let result = ensure_wordlist_in(preset, &dir, |_url| Err(anyhow!("network down")));
         assert!(result.is_err());
-        // Nothing should have been cached.
         assert!(!wordlist_file(&dir, preset).exists());
     }
 

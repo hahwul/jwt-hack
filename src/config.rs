@@ -76,7 +76,6 @@ impl Config {
             }
         }
 
-        // Fall back to platform-specific config directory
         dirs::config_dir().map(|config_dir| config_dir.join("jwt-hack"))
     }
 
@@ -91,7 +90,6 @@ impl Config {
     /// 3. Return default config if no file exists
     pub fn load(config_path: Option<&Path>) -> Result<Self> {
         if let Some(path) = config_path {
-            // Use explicitly provided config file
             return Self::from_file(path);
         }
 
@@ -131,7 +129,6 @@ impl Config {
     pub fn save_to_file<P: AsRef<Path>>(&self, path: P) -> Result<()> {
         let content = toml::to_string_pretty(self).context("Failed to serialize config to TOML")?;
 
-        // Ensure parent directory exists
         if let Some(parent) = path.as_ref().parent() {
             fs::create_dir_all(parent)
                 .with_context(|| format!("Failed to create directory: {}", parent.display()))?;
@@ -164,9 +161,7 @@ mod tests {
 
     #[test]
     fn test_empty_xdg_config_home_falls_back_to_absolute_default() {
-        // An empty XDG_CONFIG_HOME must NOT resolve to a CWD-relative `jwt-hack`
-        // directory; it should be treated as unset and fall back to the platform
-        // default (which is absolute).
+        // Treat an empty XDG_CONFIG_HOME as unset so the config path stays absolute.
         if let Some(dir) = Config::resolve_config_dir(Some(OsStr::new(""))) {
             assert!(
                 dir.is_absolute(),
@@ -178,8 +173,7 @@ mod tests {
 
     #[test]
     fn test_relative_xdg_config_home_is_ignored() {
-        // A relative XDG_CONFIG_HOME is invalid per the XDG spec and must be ignored
-        // rather than producing a config dir relative to the current directory.
+        // The XDG specification requires an absolute XDG_CONFIG_HOME.
         if let Some(dir) = Config::resolve_config_dir(Some(OsStr::new("relative/path"))) {
             assert!(
                 dir.is_absolute(),
@@ -191,8 +185,6 @@ mod tests {
 
     #[test]
     fn test_unset_xdg_config_home_uses_platform_default() {
-        // With no XDG override, the resolver must produce an absolute platform
-        // default (or None on an unusual host), never a relative path.
         if let Some(dir) = Config::resolve_config_dir(None) {
             assert!(
                 dir.is_absolute(),
@@ -258,7 +250,6 @@ default_private_key = "/path/to/private.pem"
 
     #[test]
     fn test_config_load_with_fallback() {
-        // Test loading with non-existent file should return default config
         let config = Config::load(None).unwrap();
         assert!(config.default_secret.is_none());
     }
@@ -284,14 +275,11 @@ default_private_key = "/path/to/private.pem"
 
     #[test]
     fn test_default_config_dir() {
-        // This test just ensures the function doesn't panic
-        // The actual path depends on the environment
         let _config_dir = Config::default_config_dir();
     }
 
     #[test]
     fn test_ensure_config_dir() {
-        // This test just ensures the function doesn't panic
         let _result = Config::ensure_config_dir();
     }
 }
