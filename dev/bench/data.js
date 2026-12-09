@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796791530989,
+  "lastUpdate": 1796824612004,
   "repoUrl": "https://github.com/hahwul/jwt-hack",
   "entries": {
     "jwt-hack benchmarks": [
@@ -395,6 +395,72 @@ window.BENCHMARK_DATA = {
             "name": "crack_brute_len3_lower",
             "value": 26214076,
             "range": "± 141260",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "hahwul@gmail.com",
+            "name": "hahwul",
+            "username": "hahwul"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2d76c95c323967975af7e154f6cadd0637cef4ce",
+          "message": "fix: accept hyphen-prefixed encode secrets (#378)\n\nAllow hyphen-prefixed values for encode --secret and show the help banner only when clap displays help. Add a CLI regression test that verifies signatures produced with hyphen-prefixed keys.\n\nRefs #371.",
+          "timestamp": "2026-12-09T22:50:15+09:00",
+          "tree_id": "7e3d556ce6a0a5d46fcab7654f23fcdb321c07e7",
+          "url": "https://github.com/hahwul/jwt-hack/commit/2d76c95c323967975af7e154f6cadd0637cef4ce"
+        },
+        "date": 1796824611173,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "encode_hs256",
+            "value": 1073,
+            "range": "± 13",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "encode_hs256_compressed",
+            "value": 11623,
+            "range": "± 172",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "decode",
+            "value": 1252,
+            "range": "± 27",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256",
+            "value": 2350,
+            "range": "± 22",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256_fastpath",
+            "value": 1477,
+            "range": "± 4",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_dict_8_words",
+            "value": 11885,
+            "range": "± 82",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_brute_len3_lower",
+            "value": 26299911,
+            "range": "± 626495",
             "unit": "ns/iter"
           }
         ]
