@@ -20,3 +20,33 @@ fn json_mode_returns_a_structured_config_error() {
     assert!(message.contains("Failed to parse config file"), "{message}");
     assert!(output.stderr.is_empty());
 }
+
+#[test]
+fn encode_accepts_hyphen_prefixed_secrets() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(&config, "").unwrap();
+
+    for secret in ["-9test-key", "--help"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_jwt-hack"))
+            .args(["--json", "--config"])
+            .arg(&config)
+            .args(["encode", "--secret", secret, r#"{"sub":"test"}"#])
+            .output()
+            .unwrap();
+
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let token = result["token"].as_str().unwrap();
+        assert!(jwt_hack::jwt::verify(token, secret).unwrap());
+    }
+}

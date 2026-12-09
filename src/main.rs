@@ -18,11 +18,7 @@ fn main() {
         eprintln!("Logger initialization error: {e}");
     }
 
-    let args: Vec<_> = std::env::args_os().collect();
-    let show_banner = args.len() <= 1
-        || args.iter().any(|a| a == "-h" || a == "--help")
-        || args.get(1).is_some_and(|a| a == "help");
-    if show_banner {
+    if std::env::args_os().len() <= 1 {
         printing::banner();
     }
 
