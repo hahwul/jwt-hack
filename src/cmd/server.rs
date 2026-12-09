@@ -235,19 +235,14 @@ async fn handle_decode(Json(req): Json<DecodeRequest>) -> Result<Json<DecodeResp
 
 /// Encode endpoint handler
 async fn handle_encode(Json(req): Json<EncodeRequest>) -> Result<Json<EncodeResponse>, ApiError> {
-    // Asymmetric signing (RSA/EC/EdDSA) and DEFLATE compression are synchronous,
-    // CPU-bound work, so gate and offload them like /payload and /crack — otherwise a
-    // burst of encode requests pins Tokio workers and stalls the runtime (request DoS).
+    // Offload signing and compression to keep CPU-bound work off Tokio's async workers.
     let _permit = HEAVY_LIMITER.acquire().await.map_err(|e| ApiError {
         status: StatusCode::SERVICE_UNAVAILABLE,
         message: format!("encode limiter unavailable: {e}"),
     })?;
 
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<String> {
-        // `no_signature` means an unsigned alg:none token. The algorithm must be
-        // forced to "none" (as the CLI does); leaving it at the requested/default
-        // algorithm while passing KeyData::None makes encode_with_options fail with
-        // "No key or secret provided".
+        // Unsigned tokens require alg:none when encoding with KeyData::None.
         let algorithm = if req.no_signature {
             "none"
         } else {
@@ -298,9 +293,7 @@ async fn handle_encode(Json(req): Json<EncodeRequest>) -> Result<Json<EncodeResp
 
 /// Verify endpoint handler
 async fn handle_verify(Json(req): Json<VerifyRequest>) -> Result<Json<VerifyResponse>, ApiError> {
-    // A 'none' token carries no signature. If the caller supplied a (non-empty)
-    // secret, reporting it as valid would silently ignore that secret — the classic
-    // alg:none bypass — so report it as invalid instead.
+    // Reject unsigned tokens when a verification secret is supplied.
     if req
         .secret
         .as_deref()
@@ -661,10 +654,8 @@ async fn handle_scan(Json(req): Json<ScanRequest>) -> Result<Json<ScanResponse>,
     let mut vulnerabilities = Vec::new();
     let mut found_secret = None;
 
-    // Perform basic token analysis
     match jwt::decode(&req.token) {
         Ok(decoded) => {
-            // Check for weak algorithm
             if let Some(alg) = decoded.header.get("alg") {
                 if let Some(alg_str) = alg.as_str() {
                     if alg_str.to_uppercase() == "NONE" {
@@ -673,8 +664,7 @@ async fn handle_scan(Json(req): Json<ScanRequest>) -> Result<Json<ScanResponse>,
                 }
             }
 
-            // Check for expired tokens. Read the NumericDate with a float-aware
-            // helper (RFC 7519 §2) so a valid float `exp` isn't silently skipped.
+            // RFC 7519 NumericDate values may be fractional.
             if let Some(exp_val) = decoded
                 .claims
                 .get("exp")
@@ -748,8 +738,7 @@ async fn api_key_middleware(
 ) -> Response {
     if let Some(expected) = expected_key.as_deref() {
         let provided = req.headers().get("X-API-KEY").and_then(|v| v.to_str().ok());
-        // Constant-time comparison to avoid leaking how many leading bytes match
-        // via response timing (a byte-by-byte key-recovery side channel).
+        // Compare keys in constant time to avoid leaking matching prefixes through response timing.
         let authorized = provided
             .map(|p| crate::utils::constant_time_eq(p.as_bytes(), expected.as_bytes()))
             .unwrap_or(false);
@@ -769,7 +758,6 @@ async fn api_key_middleware(
 
 /// Build and configure the router
 fn build_router(api_key: Option<String>) -> Router {
-    // Configure CORS to allow requests from any origin
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods(Any)
@@ -784,11 +772,8 @@ fn build_router(api_key: Option<String>) -> Router {
         .route("/payload", post(handle_payload))
         .route("/scan", post(handle_scan));
 
-    // Layer order matters: the last-added layer is outermost (runs first). CORS must
-    // be outermost so a browser's CORS preflight — an `OPTIONS` request that by spec
-    // carries no `X-API-KEY` header — is answered with the `Access-Control-*` headers
-    // instead of being rejected with 401 by the API-key middleware before CORS can
-    // respond. Real (non-preflight) requests still pass through the auth middleware.
+    // Axum runs the last-added layer first. CORS must answer browser preflight
+    // requests before authentication because preflight requests omit the API key.
     router
         .layer(from_fn_with_state(api_key, api_key_middleware))
         .layer(cors)
@@ -973,9 +958,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_encode_no_signature_produces_none_token() {
-        // no_signature must yield an unsigned alg:none token, not an error. The
-        // handler previously kept algorithm=HS256 while passing KeyData::None, so
-        // encoding failed with "No key or secret provided".
         let req = EncodeRequest {
             payload: serde_json::json!({"sub": "test"}),
             secret: None,
@@ -1002,7 +984,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_verify_correct_secret() {
-        // First encode a token
         let token =
             jwt::encode(&serde_json::json!({"sub": "test"}), "test_secret", "HS256").unwrap();
 
@@ -1021,7 +1002,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_bind_listener_ok_on_ephemeral_port() {
-        // Binding an ephemeral port succeeds and yields a real local address.
         let listener = bind_listener("127.0.0.1:0")
             .await
             .expect("ephemeral bind should succeed");
@@ -1030,8 +1010,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_bind_listener_reports_error_instead_of_panicking() {
-        // Re-binding an already-bound address must return Err (which serve_app turns
-        // into a clean error line) rather than panic as the old `.expect` did.
         let first = bind_listener("127.0.0.1:0")
             .await
             .expect("first bind should succeed");
@@ -1045,7 +1023,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_bind_listener_rejects_invalid_address() {
-        // A malformed host:port must surface as an error, never a panic.
         let result = bind_listener("not a valid addr").await;
         assert!(result.is_err());
     }
@@ -1119,7 +1096,6 @@ mod tests {
         let secret = "abc";
         let token = jwt::encode(&serde_json::json!({"sub": "test"}), secret, "HS256").unwrap();
 
-        // Max length is 2, secret is length 3
         let result = crack_brute(&token, "abc", 1, 2);
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), None);
@@ -1131,7 +1107,6 @@ mod tests {
         let path = "/etc/passwd".to_string();
         let src = wordlist_source(Some(vec!["a".to_string()]), Some(&path)).unwrap();
         assert!(matches!(src, Some(WordlistSource::Inline(_))));
-        // Neither source supplied -> no crack source.
         assert!(wordlist_source(None, None).unwrap().is_none());
     }
 
@@ -1157,8 +1132,6 @@ mod tests {
         assert!(resp.success);
         assert_eq!(resp.secret.as_deref(), Some("letmein"));
     }
-
-    // ---- Router-level endpoint tests (mock HTTP requests through build_router) ----
 
     /// Drive a mock request through the full router and return (status, json body).
     async fn call_router(
@@ -1221,7 +1194,6 @@ mod tests {
     async fn test_router_encode_then_verify_roundtrip() {
         let mut app = build_router(None);
 
-        // Encode
         let (status, body) = call_router(
             &mut app,
             "POST",
@@ -1233,7 +1205,6 @@ mod tests {
         assert_eq!(body["success"], true);
         let token = body["token"].as_str().expect("token").to_string();
 
-        // Verify (correct secret)
         let (status, body) = call_router(
             &mut app,
             "POST",
@@ -1244,7 +1215,6 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["valid"], true);
 
-        // Verify (wrong secret)
         let (_status, body) = call_router(
             &mut app,
             "POST",
@@ -1365,12 +1335,10 @@ mod tests {
     async fn test_router_api_key_gates_endpoints() {
         let mut app = build_router(Some("secret-key".to_string()));
 
-        // Without the key, a normal endpoint is rejected.
         let (status, _b) =
             call_router(&mut app, "POST", "/decode", Some(json!({"token": "a.b.c"}))).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-        // With the key, the request is processed.
         use axum::body::Body;
         use axum::http::Request;
         use tower::Service;

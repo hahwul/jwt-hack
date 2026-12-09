@@ -188,16 +188,11 @@ fn encode_json(
     headers: &[(String, String)],
     compress: bool,
 ) -> Result<()> {
-    // Parse the input JSON into a Value object
     let claims: Value = serde_json::from_str(json_str)?;
 
-    // Convert custom header key-value pairs into a hashmap for JWT encoding
     let header_map = create_header_map(headers);
 
-    // Build JWT encoding options based on provided parameters
-    // Private key option is handled separately due to Rust lifetime requirements
     let options = if no_signature {
-        // Use 'none' algorithm (creates unsigned JWT token)
         jwt::EncodeOptions {
             algorithm: "none",
             key_data: jwt::KeyData::None,
@@ -205,10 +200,8 @@ fn encode_json(
             compress_payload: compress,
         }
     } else if let Some(path) = private_key_path {
-        // Read RSA/EC private key from file for asymmetric algorithms
         let key_content = fs::read_to_string(path)?;
 
-        // Create encoding options with the private key content (keeping ownership in this scope)
         let options = jwt::EncodeOptions {
             algorithm,
             key_data: jwt::KeyData::PrivateKeyPem(&key_content),
@@ -216,7 +209,6 @@ fn encode_json(
             compress_payload: compress,
         };
 
-        // Encode JWT immediately while private key content is in scope
         let token = jwt::encode_with_options(&claims, &options)?;
 
         let key_info = format!("{} ({})", path.display(), "Private Key".dimmed());
@@ -224,7 +216,6 @@ fn encode_json(
 
         return Ok(());
     } else {
-        // Default case: use HMAC with provided secret (or empty string)
         jwt::EncodeOptions {
             algorithm,
             key_data: jwt::KeyData::Secret(secret.unwrap_or("")),
@@ -233,7 +224,6 @@ fn encode_json(
         }
     };
 
-    // Encode the JWT token using the configured options
     let token = jwt::encode_with_options(&claims, &options)?;
 
     // Determine key information display based on signature type. An empty secret
@@ -247,7 +237,6 @@ fn encode_json(
         "****".to_string()
     };
 
-    // Reflect the actual algorithm written into the token: --no-signature emits "none".
     let effective_alg = if no_signature { "none" } else { algorithm };
     display_encoding_result(&token, effective_alg, &key_info, headers);
 
@@ -280,8 +269,6 @@ fn encode_jwe(json_str: &str, secret: Option<&str>) -> Result<()> {
     })?;
     let (content_enc, enc_name) = jwe_dir_encryption(key)?;
 
-    // Real AES-GCM encryption via josekit; previously this emitted a deprecated
-    // demo token whose "ciphertext" was just the base64url of the plaintext.
     let token = jwt::encode_jwe(json_str, jwt::JweKeyManagement::Direct(key), content_enc)?;
 
     println!("{}", theme::section_line("Encode · JWE"));
@@ -304,7 +291,6 @@ mod tests {
     fn test_jwe_dir_encryption_key_lengths() {
         assert_eq!(jwe_dir_encryption(&"a".repeat(16)).unwrap().1, "A128GCM");
         assert_eq!(jwe_dir_encryption(&"a".repeat(32)).unwrap().1, "A256GCM");
-        // Any other length must be rejected, not silently accepted.
         assert!(jwe_dir_encryption("short").is_err());
         assert!(jwe_dir_encryption(&"a".repeat(24)).is_err());
     }
@@ -330,7 +316,6 @@ mod tests {
             "ciphertext must be encrypted, not base64(plaintext)"
         );
 
-        // And it must round-trip back to the original plaintext with the key.
         let decrypted = jwt::decrypt_jwe_with_josekit(token, jwt::JweKeyManagement::Direct(key))
             .expect("jwe decrypt");
         assert_eq!(decrypted, plaintext);
@@ -338,7 +323,6 @@ mod tests {
 
     #[test]
     fn test_execute_json_jwe_rejects_bad_key_length() {
-        // No usable key length -> error instead of a bogus token.
         let result = execute_json(
             r#"{"a":1}"#,
             Some("tooshort"),
@@ -354,17 +338,14 @@ mod tests {
 
     #[test]
     fn test_create_header_map() {
-        // Test empty headers
         let headers = Vec::new();
         assert_eq!(create_header_map(&headers), None);
 
-        // Test single header
         let headers = vec![("key1".to_string(), "value1".to_string())];
         let map = create_header_map(&headers).expect("Should return Some map");
         assert_eq!(map.len(), 1);
         assert_eq!(map.get("key1"), Some(&"value1"));
 
-        // Test multiple headers
         let headers = vec![
             ("key1".to_string(), "value1".to_string()),
             ("key2".to_string(), "value2".to_string()),
@@ -377,7 +358,6 @@ mod tests {
 
     #[test]
     fn test_execute_with_secret() {
-        // Create a simple JSON payload
         let json_str = r#"{"sub":"1234567890","name":"John Doe"}"#;
         let secret = Some("test_secret");
         let private_key_path = None;
@@ -385,7 +365,6 @@ mod tests {
         let no_signature = false;
         let headers = Vec::new();
 
-        // Execute should not panic
         let result = std::panic::catch_unwind(|| {
             execute(
                 json_str,
@@ -404,7 +383,6 @@ mod tests {
 
     #[test]
     fn test_execute_with_no_signature() {
-        // Create a simple JSON payload
         let json_str = r#"{"sub":"1234567890","name":"John Doe"}"#;
         let secret = None;
         let private_key_path = None;
@@ -412,7 +390,6 @@ mod tests {
         let no_signature = true;
         let headers = Vec::new();
 
-        // Execute should not panic
         let result = std::panic::catch_unwind(|| {
             execute(
                 json_str,
@@ -431,7 +408,6 @@ mod tests {
 
     #[test]
     fn test_execute_with_custom_headers() {
-        // Create a simple JSON payload
         let json_str = r#"{"sub":"1234567890","name":"John Doe"}"#;
         let secret = Some("test_secret");
         let private_key_path = None;
@@ -442,7 +418,6 @@ mod tests {
             ("typ".to_string(), "JWT+AT".to_string()),
         ];
 
-        // Execute should not panic
         let result = std::panic::catch_unwind(|| {
             execute(
                 json_str,
@@ -461,7 +436,6 @@ mod tests {
 
     #[test]
     fn test_execute_with_invalid_json() {
-        // Create an invalid JSON payload
         let json_str = r#"{"sub":"1234567890","name":"John Doe"#; // Missing closing brace
         let secret = Some("test_secret");
         let private_key_path = None;
@@ -469,7 +443,6 @@ mod tests {
         let no_signature = false;
         let headers = Vec::new();
 
-        // Execute should handle the error and not panic
         let result = std::panic::catch_unwind(|| {
             execute(
                 json_str,
@@ -488,7 +461,6 @@ mod tests {
 
     #[test]
     fn test_encode_json_with_rsa_key() {
-        // This test requires creating a temporary RSA key file
         let temp_dir = tempdir().expect("Failed to create temp directory");
         let key_path = temp_dir.path().join("test_key.pem");
 
@@ -496,7 +468,6 @@ mod tests {
         let sample_key = "-----BEGIN RSA PRIVATE KEY-----\nMIIEogIBAAKCAQEAnzyis1ZjfNB0bBgKFMSvvkTtwlvBsaJq7S5wA+kzeVOVpVWw\nkWdVha4s38XM/pa/yr47av7+z3VTmvDRyAHcaT92whREFpLv9cj5lTeJSibyr/Mr\nm/YtjCZVWgaOYIhwrXwKLqPr/11inWsAkfIytvHWTxZYEcXLgAXFuUuaS3uF9gEi\nNQwzGTU1v0FqkqTBr4B8nW3HCN47XUu0t8Y0e+lf4s4OxQawWD79J9/5d3Ry0vbV\n3Am1FtGJiJvOwRsIfVChDpYStTcHTCMqtvWbV6L11BWkpzGXSW4Hv43qa+GSYOD2\nQU68Mb59oSk2OB+BtOLpJofmbGEGgvmwyCI9MwIDAQAB\n-----END RSA PRIVATE KEY-----";
         std::fs::write(&key_path, sample_key).expect("Failed to write test key file");
 
-        // Create a simple JSON payload
         let json_str = r#"{"sub":"1234567890","name":"John Doe"}"#;
         let secret = None;
         let private_key_path = Some(&key_path);
@@ -504,7 +475,6 @@ mod tests {
         let no_signature = false;
         let headers = Vec::new();
 
-        // Execute with RSA key shouldn't panic (even if the key is invalid for actual signing)
         let result = std::panic::catch_unwind(|| {
             encode_json(
                 json_str,
@@ -522,13 +492,11 @@ mod tests {
             "Properly handled RSA key attempt"
         );
 
-        // Clean up
         temp_dir.close().expect("Failed to clean up temp directory");
     }
 
     #[test]
     fn test_execute_with_jwe_flag() {
-        // Test JWE encoding execution
         let json_str = r#"{"sub":"test","name":"JWE User"}"#;
         let secret = Some("test_secret");
         let private_key_path = None;
@@ -538,7 +506,6 @@ mod tests {
         let compress = false;
         let jwe = true;
 
-        // Execute with JWE flag shouldn't panic
         let result = std::panic::catch_unwind(|| {
             execute(
                 json_str,
@@ -568,7 +535,6 @@ mod tests {
             "encode_jwe should succeed with valid JSON and a 32-byte key"
         );
 
-        // A too-short key must be rejected rather than silently accepted.
         assert!(encode_jwe(json_str, Some("test_secret")).is_err());
     }
 

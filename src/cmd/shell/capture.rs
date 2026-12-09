@@ -57,14 +57,11 @@ pub fn capture_command_output<F>(f: F) -> CapturedOutput
 where
     F: FnOnce(),
 {
-    // Signal (for the whole capture, via RAII) that global stdout is being
-    // redirected, so the TUI render loop pauses drawing and its frames aren't
-    // swallowed into the capture buffer.
+    // Pause TUI rendering for the lifetime of the capture so frames stay out of stdout.
     let _active = ActiveGuard::new();
 
-    // Hold the global capture lock for the entire redirect + restore. If another
-    // capture is already active we refuse rather than block (avoiding a UI freeze)
-    // or corrupt the screen (avoiding the silent no-redirect fallback below).
+    // Hold the global lock through redirection and restoration. Reject overlapping
+    // captures immediately to keep the UI responsive and stdout consistent.
     let _guard = match CAPTURE_LOCK.try_lock() {
         Ok(guard) => guard,
         Err(TryLockError::WouldBlock) => {
@@ -80,7 +77,6 @@ where
     let mut stdout_capture = match gag::BufferRedirect::stdout() {
         Ok(c) => c,
         Err(_) => {
-            // If capture fails, just run the function and return empty
             f();
             return CapturedOutput {
                 text: Text::raw(""),
@@ -138,7 +134,6 @@ fn strip_non_sgr_sequences(input: &str) -> String {
 
     while let Some(ch) = chars.next() {
         if ch == '\x1b' {
-            // Start of an escape sequence
             if chars.peek() == Some(&'[') {
                 chars.next(); // consume '['
                 let mut seq = String::new();
@@ -147,13 +142,11 @@ fn strip_non_sgr_sequences(input: &str) -> String {
                     match chars.next() {
                         Some(c) if c.is_ascii_alphabetic() || c == 'J' || c == 'K' || c == 'H' => {
                             if c == 'm' {
-                                // SGR sequence — keep it
                                 result.push('\x1b');
                                 result.push('[');
                                 result.push_str(&seq);
                                 result.push('m');
                             }
-                            // else: non-SGR sequence — discard
                             break;
                         }
                         Some(c) => {
@@ -163,7 +156,6 @@ fn strip_non_sgr_sequences(input: &str) -> String {
                     }
                 }
             }
-            // else: not a CSI sequence, skip
         } else {
             result.push(ch);
         }

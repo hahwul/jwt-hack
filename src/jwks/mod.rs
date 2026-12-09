@@ -28,17 +28,14 @@ pub struct Jwk {
     pub x: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y: Option<String>,
-    // Symmetric key
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub k: Option<String>,
-    // x5c certificate chain
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x5c: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x5t: Option<String>,
     #[serde(default, rename = "x5t#S256", skip_serializing_if = "Option::is_none")]
     pub x5t_s256: Option<String>,
-    // Catch-all for extra fields
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
@@ -90,9 +87,7 @@ pub fn fetch_jwks(url: &str) -> Result<JwkSet> {
         ));
     }
 
-    // Bound the buffered body. reqwest's blocking `Response` implements `Read`;
-    // `take` caps how many bytes are read before parsing so an oversized response is
-    // rejected instead of exhausting memory.
+    // Cap the buffered response before parsing to bound memory usage.
     let mut body = Vec::new();
     response
         .take(MAX_JWKS_BYTES + 1)
@@ -224,14 +219,12 @@ pub fn generate_spoofed_jwks(
         ));
     }
 
-    // Generate RSA key pair
     let mut rng = rsa::rand_core::OsRng;
     let bits = 2048;
     let private_key = RsaPrivateKey::new(&mut rng, bits)
         .map_err(|e| anyhow!("Failed to generate RSA key: {}", e))?;
     let public_key = private_key.to_public_key();
 
-    // Extract modulus and exponent for JWK
     use rsa::traits::PublicKeyParts;
     let n_bytes = public_key.n().to_bytes_be();
     let e_bytes = public_key.e().to_bytes_be();
@@ -265,13 +258,11 @@ pub fn generate_spoofed_jwks(
 
     let jwks_json = serde_json::to_string_pretty(&jwks)?;
 
-    // Export private key as PEM
     let private_key_pem = private_key
         .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
         .map_err(|e| anyhow!("Failed to export private key: {}", e))?
         .to_string();
 
-    // If a token is provided, re-sign it with the spoofed key
     let signed_token = if let Some(token) = token {
         sign_token_with_key(token, &private_key_pem, algorithm, Some(&kid_value)).ok()
     } else {
@@ -292,10 +283,8 @@ fn sign_token_with_key(
     algorithm: &str,
     kid: Option<&str>,
 ) -> Result<String> {
-    // Decode the original token to get claims
     let decoded = crate::jwt::decode(token)?;
 
-    // Build header params
     let mut header_params = HashMap::new();
     if let Some(kid) = kid {
         header_params.insert("kid", kid);
@@ -317,9 +306,7 @@ fn sign_token_with_key(
 
 /// Verify a JWT token against all keys in a JWKS
 pub fn verify_with_jwks(token: &str, jwks: &JwkSet) -> Result<Vec<KeyVerifyResult>> {
-    // A compact JWS never contains surrounding whitespace, but a token pasted or
-    // piped in commonly carries a trailing newline. Un-trimmed, that byte corrupts
-    // the base64url signature segment and every key is wrongly reported INVALID.
+    // Trim whitespace introduced by pasting or piping the token before verifying it.
     let token = token.trim();
     let mut results = Vec::new();
 
@@ -415,10 +402,7 @@ pub fn verify_with_jwks(token: &str, jwks: &JwkSet) -> Result<Vec<KeyVerifyResul
                 if let Some(k) = &jwk.k {
                     match URL_SAFE_NO_PAD.decode(k) {
                         Ok(secret_bytes) => {
-                            // Use the raw key bytes verbatim. A JWKS `oct` key is
-                            // arbitrary binary; `from_utf8_lossy` would replace any
-                            // non-UTF-8 byte with U+FFFD and make verification of a
-                            // correctly-signed token fail.
+                            // JWK oct keys can contain arbitrary bytes, so verify with the raw key material.
                             let options = crate::jwt::VerifyOptions {
                                 key_data: crate::jwt::VerifyKeyData::SecretBytes(&secret_bytes),
                                 validate_exp: false,
@@ -527,7 +511,6 @@ pub fn generate_jwks_injection_payloads(
         .signed_token
         .ok_or_else(|| anyhow!("Failed to sign token with spoofed key"))?;
 
-    // Decode the signed token to get header/claims parts
     let parts: Vec<&str> = signed_token.split('.').collect();
     if parts.len() != 3 {
         return Err(anyhow!("Invalid signed token format"));
@@ -614,11 +597,7 @@ pub fn test_key_rotation(
             .map(|f| f.to_string_lossy().to_string())
             .unwrap_or_else(|| path.display().to_string());
 
-        // Read the key as raw bytes. A single unreadable or non-UTF-8 key file must
-        // not abort the entire batch: the previous `read_to_string(path)?` propagated
-        // the first such error, so a keys directory holding one binary file (a DER
-        // key, a raw HMAC secret) left every *other* key — including ones that would
-        // verify the token — untested. Record a per-key error and keep going instead.
+        // Read raw bytes and report file errors per key so the rest of the batch runs.
         let key_bytes = match std::fs::read(path) {
             Ok(b) => b,
             Err(e) => {
@@ -631,10 +610,7 @@ pub fn test_key_rotation(
             }
         };
 
-        // A PEM public key and a text HMAC secret both need a `&str`. A non-UTF-8 key
-        // can still be a legitimate *binary* HMAC secret (JWK `oct` keys are arbitrary
-        // bytes), so fall back to verifying it as raw secret bytes rather than
-        // discarding it.
+        // Non-UTF-8 key files can still contain valid binary HMAC secrets.
         let result = match std::str::from_utf8(&key_bytes) {
             Ok(key_content) => {
                 // Try as a public-key PEM first, then as a (text) HMAC secret.
@@ -661,7 +637,6 @@ pub fn test_key_rotation(
                 }
             }
             Err(_) => {
-                // Binary key material: verify as raw HMAC secret bytes.
                 let secret_options = crate::jwt::VerifyOptions {
                     key_data: crate::jwt::VerifyKeyData::SecretBytes(&key_bytes),
                     validate_exp: false,
@@ -765,7 +740,6 @@ mod tests {
         assert!(result.is_ok());
         let spoofed = result.unwrap();
 
-        // Verify JWKS structure
         let jwks: JwkSet = serde_json::from_str(&spoofed.jwks_json).unwrap();
         assert_eq!(jwks.keys.len(), 1);
         assert_eq!(jwks.keys[0].kty, "RSA");
@@ -773,7 +747,6 @@ mod tests {
         assert!(jwks.keys[0].n.is_some());
         assert!(jwks.keys[0].e.is_some());
 
-        // Verify private key
         assert!(spoofed
             .private_key_pem
             .contains("-----BEGIN PRIVATE KEY-----"));
@@ -781,7 +754,6 @@ mod tests {
 
     #[test]
     fn test_generate_spoofed_jwks_with_token() {
-        // Create a test token
         let claims = serde_json::json!({"sub": "test", "name": "Test User"});
         let token =
             crate::jwt::encode(&claims, "secret", "HS256").expect("Failed to create test token");
@@ -823,7 +795,6 @@ mod tests {
         };
         let token = crate::jwt::encode_with_options(&claims, &options).expect("sign ES256 token");
 
-        // Extract affine coordinates for the JWK.
         let mut ctx = BigNumContext::new().unwrap();
         let mut x = openssl::bn::BigNum::new().unwrap();
         let mut y = openssl::bn::BigNum::new().unwrap();
@@ -848,7 +819,6 @@ mod tests {
             extra: HashMap::new(),
         };
 
-        // jwk_ec_to_pem must produce a usable SPKI PEM.
         assert!(jwk_ec_to_pem(&jwk).unwrap().contains("BEGIN PUBLIC KEY"));
 
         let jwks = JwkSet {
@@ -861,7 +831,6 @@ mod tests {
             results[0]
         );
 
-        // A different EC key must NOT verify (valid:false, not an error).
         let other = EcKey::generate(&group).unwrap();
         let mut x2 = openssl::bn::BigNum::new().unwrap();
         let mut y2 = openssl::bn::BigNum::new().unwrap();
@@ -961,7 +930,6 @@ mod tests {
         // The 0xFF bytes make this key invalid UTF-8, which is exactly the case
         // `from_utf8_lossy` used to corrupt.
 
-        // Sign an HS256 token with the raw key bytes.
         let h_b64 = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
         let c_b64 = URL_SAFE_NO_PAD.encode(br#"{"sub":"x"}"#);
         let signing_input = format!("{h_b64}.{c_b64}");
@@ -985,8 +953,6 @@ mod tests {
 
     #[test]
     fn test_verify_with_jwks_oct_wrong_key_is_invalid() {
-        // A different oct key must NOT verify (guards against the fix accepting
-        // everything).
         let h_b64 = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
         let c_b64 = URL_SAFE_NO_PAD.encode(br#"{"sub":"x"}"#);
         let signing_input = format!("{h_b64}.{c_b64}");
@@ -1015,7 +981,6 @@ mod tests {
 
         let dir = tempdir().unwrap();
 
-        // Create key files with different secrets
         let key1_path = dir.path().join("key1.txt");
         let key2_path = dir.path().join("key2.txt");
 

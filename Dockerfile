@@ -23,20 +23,16 @@ RUN cargo build --release
 
 FROM alpine:3.24
 
-# Create a non-root user and group
 RUN addgroup -S app && adduser -S -G app app
 
 WORKDIR /app
 
-# Install runtime dependencies
 RUN apk add --no-cache openssl libgcc
 
 COPY --from=builder /usr/src/project/target/release/jwt-hack .
 
-# Change ownership of the binary to the non-root user
 RUN chown -R app:app .
 
-# Switch to the non-root user
 USER app
 
 CMD ["./jwt-hack"]

@@ -100,7 +100,6 @@ pub fn execute_json(token: &str) -> Result<Value> {
 }
 
 fn decode_token(token: &str) -> Result<()> {
-    // Detect token type first
     let token_type = jwt::detect_token_type(token);
 
     match token_type {
@@ -252,7 +251,6 @@ fn decode_jwe_token(token: &str) -> Result<()> {
         "JWE payload is encrypted and cannot be decoded without the appropriate key".dimmed()
     );
 
-    // Check for misconfigurations
     let misconfigs = jwt::detect_jwe_misconfigurations(&decoded);
     if !misconfigs.is_empty() {
         eprintln!("\n{}", theme::subsection_line("Security Issues"));
@@ -293,7 +291,6 @@ mod tests {
 
     #[test]
     fn test_execute_valid_token() {
-        // Create a valid token for testing
         let now = Utc::now();
         let claims = json!({
             "sub": "test_user",
@@ -304,7 +301,6 @@ mod tests {
 
         let token = jwt::encode(&claims, "", "HS256").expect("Failed to create test token");
 
-        // Execute should not panic with a valid token
         let result = std::panic::catch_unwind(|| {
             execute(&token);
         });
@@ -314,10 +310,8 @@ mod tests {
 
     #[test]
     fn test_execute_invalid_token() {
-        // Create an invalid token for testing
         let invalid_token = "invalid.token.format";
 
-        // Execute should handle the error and not panic
         let result = std::panic::catch_unwind(|| {
             execute(invalid_token);
         });
@@ -327,7 +321,6 @@ mod tests {
 
     #[test]
     fn test_decode_token_with_timestamps() {
-        // Create a token with timestamp fields
         let now = SystemTime::now();
         let since_epoch = now.duration_since(UNIX_EPOCH).unwrap();
         let iat = since_epoch.as_secs() as i64;
@@ -341,7 +334,6 @@ mod tests {
 
         let token = jwt::encode(&claims, "", "HS256").expect("Failed to create test token");
 
-        // Test that decode_token processes timestamps correctly
         let result = decode_token(&token);
         assert!(
             result.is_ok(),
@@ -351,7 +343,6 @@ mod tests {
 
     #[test]
     fn test_decode_token_without_timestamps() {
-        // Create a token without timestamp fields
         let claims = json!({
             "sub": "test_user",
             "name": "Test User"
@@ -359,7 +350,6 @@ mod tests {
 
         let token = jwt::encode(&claims, "", "HS256").expect("Failed to create test token");
 
-        // Test that decode_token handles tokens without timestamps
         let result = decode_token(&token);
         assert!(
             result.is_ok(),
@@ -369,7 +359,6 @@ mod tests {
 
     #[test]
     fn test_decode_jwe_token() {
-        // Test JWE token decoding
         let jwe_token = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
 
         let result = decode_token(jwe_token);
@@ -381,7 +370,6 @@ mod tests {
 
     #[test]
     fn test_decode_unknown_token_format() {
-        // Test token with invalid number of parts
         let invalid_token = "invalid.token.with.too.many.parts.here";
 
         let result = decode_token(invalid_token);
@@ -393,7 +381,6 @@ mod tests {
 
     #[test]
     fn test_decode_token_with_overflowing_exp_does_not_panic() {
-        // Attacker-controlled out-of-range exp/iat claims must not crash decode.
         for value in [
             json!(8_300_000_000_000_000i64), // out of chrono range
             json!(i64::MAX),
@@ -411,8 +398,7 @@ mod tests {
 
     #[test]
     fn test_decode_token_with_float_timestamp_is_annotated() {
-        // RFC 7519 NumericDate allows non-integer values; a float exp/iat must still
-        // be annotated (not silently dropped) and must not panic.
+        // RFC 7519 NumericDate values may be fractional.
         let claims = json!({ "sub": "u", "exp": 1_700_000_000.0_f64, "iat": 1_600_000_000.0_f64 });
         let token = jwt::encode(&claims, "", "HS256").expect("token");
         let value = execute_json(&token).expect("decode");
@@ -429,8 +415,6 @@ mod tests {
 
     #[test]
     fn test_decode_annotates_nbf() {
-        // nbf is a NumericDate like iat/exp and must be annotated with a
-        // human-readable time and an active/not-yet-valid status.
         let future = Utc::now().timestamp() + 86_400; // 1 day out -> not yet valid
         let past = Utc::now().timestamp() - 86_400; // active
         let claims = json!({ "sub": "u", "nbf": future });

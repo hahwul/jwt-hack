@@ -200,9 +200,7 @@ pub fn execute_fetch(url: &str) {
                     "RSA" => {
                         if let Some(n) = &key.n {
                             let n_str: &str = n.as_str();
-                            // The modulus comes verbatim from a remote/attacker-controlled
-                            // JWKS and is not guaranteed to be ASCII; truncate by characters
-                            // so a multibyte boundary at byte 40 cannot panic.
+                            // Truncate by character because a remote JWKS may contain non-ASCII text.
                             let char_count = n_str.chars().count();
                             let n_display = if char_count > 40 {
                                 let head: String = n_str.chars().take(40).collect();
@@ -216,7 +214,6 @@ pub fn execute_fetch(url: &str) {
                             println!("{}", theme::kv_line("Exponent (e)", e, 18));
                         }
 
-                        // Try to convert to PEM
                         match jwks::jwk_rsa_to_pem(key) {
                             Ok(pem) => {
                                 println!(
@@ -244,8 +241,7 @@ pub fn execute_fetch(url: &str) {
                             println!("{}", theme::kv_line("Y", y, 18));
                         }
 
-                        // Offer the extractable public-key PEM, mirroring the RSA
-                        // branch, so users can feed it straight to `verify`.
+                        // Export EC public keys as PEM for use with verify, as with RSA keys.
                         match jwks::jwk_ec_to_pem(key) {
                             Ok(pem) => {
                                 println!(
@@ -289,7 +285,6 @@ pub fn execute_spoof(
     attacker_url: Option<&str>,
     output: Option<&PathBuf>,
 ) {
-    // If attacker URL is provided, generate full injection payloads
     if let Some(url) = attacker_url {
         let token_str = match token {
             Some(t) => t,
@@ -309,7 +304,6 @@ pub fn execute_spoof(
                 println!("{}", theme::kv_line("Algorithm", algorithm, 18));
                 println!("{}", theme::kv_line("Attacker URL", url, 18));
 
-                // Save JWKS to file if output specified
                 if let Some(output_path) = output {
                     match std::fs::write(output_path, &result.jwks_json) {
                         Ok(_) => {
@@ -357,14 +351,12 @@ pub fn execute_spoof(
         return;
     }
 
-    // Simple spoof without injection
     match jwks::generate_spoofed_jwks(algorithm, kid, token) {
         Ok(spoofed) => {
             println!("{}", theme::section_line("Spoofed JWKS"));
             println!();
             println!("{}", theme::kv_line("Algorithm", algorithm, 18));
 
-            // Save JWKS to file if output specified
             if let Some(output_path) = output {
                 match std::fs::write(output_path, &spoofed.jwks_json) {
                     Ok(_) => {
@@ -480,7 +472,6 @@ pub fn execute_verify(token: &str, url: Option<&str>, jwks_file: Option<&PathBuf
 pub fn execute_rotate(token: &str, keys_dir: Option<&PathBuf>, key_files: &[PathBuf]) {
     let mut all_key_paths: Vec<PathBuf> = key_files.to_vec();
 
-    // Collect key files from directory
     if let Some(dir) = keys_dir {
         match std::fs::read_dir(dir) {
             Ok(entries) => {

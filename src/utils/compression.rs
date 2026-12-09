@@ -49,13 +49,10 @@ mod tests {
     fn test_compress_decompress_round_trip() {
         let original_data = b"Hello, World! This is a test string for compression. This needs to be long enough to actually compress well. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.";
 
-        // Compress the data
         let compressed = compress_deflate(original_data).expect("Failed to compress data");
 
-        // Decompress the data
         let decompressed = decompress_deflate(&compressed).expect("Failed to decompress data");
 
-        // Verify round-trip integrity
         assert_eq!(original_data, decompressed.as_slice());
     }
 

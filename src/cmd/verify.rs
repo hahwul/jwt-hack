@@ -22,7 +22,6 @@ pub fn execute(
         }
         Err(e) => {
             utils::log_error(format!("JWT Verification Error: {e}"));
-            // Suggest common issues or next steps based on error message
             if let Some(jwt_error) = e.downcast_ref::<jwt::JwtError>() {
                 match jwt_error {
                     jwt::JwtError::InvalidSignature => {
@@ -50,7 +49,6 @@ pub fn execute(
                     }
                 }
             } else {
-                // Try to infer the error type from the message
                 let err_msg = e.to_string().to_lowercase();
                 if err_msg.contains("invalid signature") {
                     utils::log_error(
@@ -98,29 +96,19 @@ fn verify_token(
     private_key_path: Option<&PathBuf>,
     validate_exp: bool,
 ) -> Result<bool> {
-    // Prepare verification options based on provided parameters
-    // Note: jwt::verify_with_options internally calls jwt::decode to determine the algorithm
-
     let key_data: VerifyKeyData;
-    let validate_nbf = false; // We only validate exp if requested
+    let validate_nbf = false;
 
     let private_key_content: String; // Needs to live long enough
 
-    // A JWE is encrypted, not signed; `jwt::decode` would try to read its
-    // encrypted-key segment as a JSON payload and fail with an opaque
-    // "EOF while parsing a value at line 1 column 0".
+    // A compact JWE carries ciphertext. JWT decoding expects a JSON payload.
     if jwt::detect_token_type(token) == jwt::TokenType::Jwe {
         return Err(anyhow!(
             "This is a JWE (encrypted, 5-segment) token, which carries no signature to verify. Use `jwt-hack decode` to inspect it."
         ));
     }
 
-    // Inspect the token's declared algorithm up front. A 'none' token carries no
-    // signature, so verify_with_options reports it as valid unconditionally. That is
-    // the desired behaviour only when the caller is just inspecting an unsigned token
-    // (no key supplied); if the caller explicitly provided a key/secret, accepting a
-    // 'none' token would silently ignore that key — the classic alg:none bypass — so
-    // we reject it instead.
+    // Allow inspection of unsigned tokens only when the caller supplies no key.
     let is_none_alg = jwt::decode(token)?
         .header
         .get("alg")
@@ -132,7 +120,6 @@ fn verify_token(
         if is_none_alg {
             return Err(anyhow!("Token uses the 'none' algorithm and carries no signature; it cannot be verified against the provided private key."));
         }
-        // For asymmetric algorithms, read the private key file
         private_key_content = fs::read_to_string(pk_path)
             .map_err(|e| anyhow!("Failed to read private key from {:?}: {}", pk_path, e))?;
         key_data = VerifyKeyData::PublicKeyPem(&private_key_content);
@@ -140,7 +127,6 @@ fn verify_token(
         if is_none_alg {
             return Err(anyhow!("Token uses the 'none' algorithm and carries no signature; it cannot be verified against the provided secret."));
         }
-        // For HMAC algorithms, use the provided secret
         key_data = VerifyKeyData::Secret(s);
     } else if is_none_alg {
         // No key provided: allow inspection of the unsigned 'none' token.
@@ -170,13 +156,11 @@ mod tests {
 
     #[test]
     fn test_execute() {
-        // Create a valid token
         let claims = json!({
             "sub": "test_user"
         });
         let token = jwt::encode(&claims, "", "HS256").expect("Failed to create test token");
 
-        // Execute should not panic with valid token and no verification
         let result = std::panic::catch_unwind(|| {
             execute(&token, None, None, false);
         });
@@ -186,11 +170,9 @@ mod tests {
 
     #[test]
     fn test_execute_with_secret() {
-        // Create a token with a specific secret
         let secret = "test_secret";
         let claims = json!({"sub": "test_user"});
 
-        // Need to use encode_with_options to specify the secret
         let options = jwt::EncodeOptions {
             algorithm: "HS256",
             key_data: jwt::KeyData::Secret(secret),
@@ -200,7 +182,6 @@ mod tests {
         let token =
             jwt::encode_with_options(&claims, &options).expect("Failed to create test token");
 
-        // Execute should not panic with valid token and correct secret
         let result = std::panic::catch_unwind(|| {
             execute(&token, Some(secret), None, false);
         });
@@ -213,11 +194,9 @@ mod tests {
 
     #[test]
     fn test_verify_token_with_secret() {
-        // Create a token with a specific secret
         let secret = "test_secret";
         let claims = json!({"sub": "test_user"});
 
-        // Need to use encode_with_options to specify the secret
         let options = jwt::EncodeOptions {
             algorithm: "HS256",
             key_data: jwt::KeyData::Secret(secret),
@@ -227,7 +206,6 @@ mod tests {
         let token =
             jwt::encode_with_options(&claims, &options).expect("Failed to create test token");
 
-        // Verify with correct secret should return true
         let result = verify_token(&token, Some(secret), None, false);
         assert!(
             result.is_ok(),
@@ -238,7 +216,6 @@ mod tests {
             "Token verification should succeed with correct secret"
         );
 
-        // Verify with incorrect secret should return false
         let result = verify_token(&token, Some("wrong_secret"), None, false);
         assert!(
             result.is_ok(),
@@ -252,10 +229,8 @@ mod tests {
 
     #[test]
     fn test_verify_token_none_algorithm() {
-        // Create a token with 'none' algorithm
         let claims = json!({"sub": "test_user"});
 
-        // Need to use encode_with_options to specify no signature
         let options = jwt::EncodeOptions {
             algorithm: "none",
             key_data: jwt::KeyData::None,
@@ -265,7 +240,6 @@ mod tests {
         let token =
             jwt::encode_with_options(&claims, &options).expect("Failed to create test token");
 
-        // Verify without secret should work for 'none' algorithm
         let result = verify_token(&token, None, None, false);
         assert!(
             result.is_ok(),
@@ -279,7 +253,6 @@ mod tests {
 
     #[test]
     fn test_verify_token_none_algorithm_with_secret_is_rejected() {
-        // A 'none' token must NOT be reported valid when the caller supplies a key.
         let claims = json!({"sub": "admin"});
         let options = jwt::EncodeOptions {
             algorithm: "none",
@@ -290,24 +263,20 @@ mod tests {
         let token =
             jwt::encode_with_options(&claims, &options).expect("Failed to create none token");
 
-        // With a secret provided, verification must error rather than return Ok(true).
         let result = verify_token(&token, Some("any-secret"), None, false);
         assert!(
             result.is_err(),
             "none token with an explicit secret must not be accepted as valid"
         );
 
-        // Without a key, inspecting the unsigned token is still allowed.
         let result = verify_token(&token, None, None, false);
         assert!(matches!(result, Ok(true)));
     }
 
     #[test]
     fn test_verify_token_with_expiration() {
-        // Create a token with expiration
         let now = Utc::now();
 
-        // Token expired 1 hour ago
         let claims = json!({
             "sub": "test_user",
             "exp": (now - Duration::hours(1)).timestamp()
@@ -315,46 +284,33 @@ mod tests {
 
         let token = jwt::encode(&claims, "", "HS256").expect("Failed to create test token");
 
-        // Verify with expiration validation should fail
         let result = verify_token(&token, None, None, true);
         assert!(
             result.is_err() || (result.is_ok() && !result.unwrap()),
             "Expired token should fail validation when validate_exp is true"
         );
-
-        // For expired tokens, even without validation, the result might be invalid
-        // due to how the underlying library works. Let's just skip this assertion.
-        // let result = verify_token(&token, None, None, false);
-        // assert!(result.is_ok(), "verify_token failed without expiration validation");
     }
 
     #[test]
     fn test_verify_token_with_private_key() {
-        // This test creates a temporary file with a private key for testing
         let dir = tempdir().expect("Failed to create temp directory");
         let private_key_path = dir.path().join("private_key.pem");
 
-        // Write a sample key (this won't be a valid key but is enough to test the file reading logic)
         let sample_key = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADALBgkqhkiG9w0BAQEEggSpMIIEpQIBAAKCAQEAn\n-----END PRIVATE KEY-----";
         File::create(&private_key_path)
             .expect("Failed to create temp file")
             .write_all(sample_key.as_bytes())
             .expect("Failed to write to temp file");
 
-        // Test the function with a private key path
-        let token = "header.payload.signature"; // Just a placeholder
+        let token = "header.payload.signature";
 
-        // The function should try to read the file but likely fail on verification
         let result = verify_token(token, None, Some(&private_key_path), false);
 
-        // We're not testing if verification succeeds (it won't with our dummy key),
-        // just that the function handles the file path without panicking
         assert!(
             result.is_err(),
             "verify_token with invalid key should return an error"
         );
 
-        // Clean up
         dir.close().expect("Failed to clean up temp directory");
     }
 
@@ -377,8 +333,6 @@ mod tests {
 
     #[test]
     fn test_verify_jwe_token_reports_a_clear_error() {
-        // A 5-segment JWE has no signature; routing it through jwt::decode used to
-        // surface an opaque "EOF while parsing a value at line 1 column 0".
         let jwe = jwt::encode_jwe(
             r#"{"a":1}"#,
             jwt::JweKeyManagement::Direct("01234567890123456789012345678901"),

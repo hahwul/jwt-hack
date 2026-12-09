@@ -28,8 +28,6 @@ const SECTION_WIDTH: usize = 46;
 /// Braille spinner frames shared by every spinner and progress bar.
 pub const BRAILLE: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-// Status glyphs — kept in one place so the logger, the inline `log_*` helpers and
-// the badge renderer all speak the same visual language.
 pub const G_OK: &str = "✓";
 pub const G_INFO: &str = "▸";
 pub const G_WARN: &str = "⚠";
@@ -138,10 +136,7 @@ mod tests {
     use colored::control::{set_override, unset_override};
     use std::sync::Mutex;
 
-    // `colored`'s override is a process-global flag. `cargo test` runs tests in
-    // parallel, so the color-forcing tests below must be serialized against each
-    // other or one test's restore clobbers another's window (observed as flaky
-    // "saw ANSI escapes" failures). This lock makes them mutually exclusive.
+    // Serialize tests that change the process-wide color override.
     static COLOR_LOCK: Mutex<()> = Mutex::new(());
 
     /// Run `body` with color forced off, then restore auto-detection. Holds the
@@ -160,7 +155,6 @@ mod tests {
             let line = section_line("decode");
             assert!(line.starts_with("▎ DECODE "));
             let dashes = line.chars().filter(|c| *c == '─').count();
-            // Visible cols before the rule: "▎ " (2) + "DECODE" (6) + " " (1) = 9.
             assert_eq!(dashes, SECTION_WIDTH - (2 + "DECODE".len() + 1));
         });
     }
@@ -179,7 +173,6 @@ mod tests {
     #[test]
     fn kv_line_pads_plain_label() {
         with_color_off(|| {
-            // 14-wide padding: "Type" (4) + 10 spaces before the value.
             assert_eq!(kv_line("Type", "JWT", 14), "  Type          JWT");
         });
     }

@@ -299,7 +299,6 @@ mod tests {
             Some(1_700_000_000)
         );
         assert_eq!(numeric_date_seconds(&json!(-1.0_f64)), Some(-1));
-        // Non-finite and non-numeric values are rejected.
         assert_eq!(numeric_date_seconds(&json!("1700000000")), None);
         assert_eq!(numeric_date_seconds(&json!(f64::INFINITY)), None);
         assert_eq!(numeric_date_seconds(&serde_json::Value::Null), None);

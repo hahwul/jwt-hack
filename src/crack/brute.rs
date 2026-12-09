@@ -26,7 +26,6 @@ pub fn generate_combinations_chunked(
         }
     };
 
-    // Use a struct that implements Iterator to hold the state
     struct CombinationIter {
         char_vec: Vec<char>,
         length: usize,
@@ -48,20 +47,17 @@ pub fn generate_combinations_chunked(
             let mut result = Vec::with_capacity(self.chunk_size.min(self.total - chunk_start));
             let mut indices = vec![0; self.length];
 
-            // Calculate initial state for this chunk
             let mut pos = chunk_start;
             for i in (0..self.length).rev() {
                 indices[i] = pos % self.charset_size;
                 pos /= self.charset_size;
             }
 
-            // Generate combinations for this chunk
             for _ in 0..self.chunk_size {
                 if self.current_pos >= self.total {
                     break;
                 }
 
-                // Create string from current indices
                 let combination: String = indices.iter().map(|&idx| self.char_vec[idx]).collect();
 
                 result.push(combination);
@@ -74,7 +70,6 @@ pub fn generate_combinations_chunked(
                         break;
                     }
                     indices[i] = 0;
-                    // Continue to next digit if we wrapped around
                 }
             }
 
@@ -117,18 +112,15 @@ pub fn generate_bruteforce_payloads(
 
     let completed = Arc::new(AtomicUsize::new(0));
 
-    // Process combinations of each length in parallel for better performance
     (1..=max_length).into_par_iter().for_each(|length| {
         let local_completed = Arc::clone(&completed);
         let local_progress = progress.clone();
         let local_result = Arc::clone(&result);
         let mut combinations = Vec::new();
 
-        // Generate and process combinations in manageable chunks
         for chunk in generate_combinations_chunked(chars, length, CHUNK_SIZE) {
             combinations.extend(chunk.clone());
 
-            // Update progress tracker with current completion percentage
             if let Some(ref progress_tracker) = local_progress {
                 let chunk_size = chunk.len();
                 let prev = local_completed.fetch_add(chunk_size, Ordering::Relaxed);
@@ -141,14 +133,12 @@ pub fn generate_bruteforce_payloads(
             }
         }
 
-        // Thread-safe update of the shared result collection
         let mut main_result = local_result.lock().unwrap_or_else(|e| e.into_inner());
         main_result.extend(combinations);
     });
 
     Arc::try_unwrap(result)
         .unwrap_or_else(|arc| {
-            // If other references exist, clone the inner data
             let guard = arc.lock().unwrap_or_else(|e| e.into_inner());
             std::sync::Mutex::new(guard.clone())
         })
@@ -300,7 +290,6 @@ mod tests {
 
     #[test]
     fn test_write_candidate_bytes_matches_chunked() {
-        // Reference output from the legacy chunked iterator.
         let chars = "abc";
         let length = 3;
         let mut reference: Vec<String> = Vec::new();
@@ -308,7 +297,6 @@ mod tests {
             reference.extend(chunk);
         }
 
-        // New byte-based path must produce identical candidates in the same order.
         let char_bytes = charset_bytes(chars);
         let total = (char_bytes.len() as u64).pow(length as u32);
         let mut buf = Vec::with_capacity(length * 4);

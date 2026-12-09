@@ -61,29 +61,22 @@ impl CompletionState {
 /// Compute completions for the given input at the given cursor position.
 /// Returns None if no completions are available.
 pub fn compute_completions(input: &str, cursor_pos: usize) -> Option<CompletionState> {
-    // Clamp the cursor down to a valid char boundary so neither the slice below nor
-    // the `end - prefix.len()` offsets can land inside a multi-byte character.
+    // Clamp to a character boundary before slicing at the cursor.
     let mut end = cursor_pos.min(input.len());
     while end > 0 && !input.is_char_boundary(end) {
         end -= 1;
     }
     let line_up_to_cursor = &input[..end];
     let parts: Vec<&str> = line_up_to_cursor.split_whitespace().collect();
-    // `split_whitespace` splits on ALL Unicode whitespace, so the word-boundary test
-    // must use the same predicate. Checking only for an ASCII ' ' let an input ending
-    // in e.g. a non-breaking space (U+00A0) or ideographic space (U+3000) take the
-    // "still typing a word" branch, where `end - prefix.len()` then pointed inside
-    // that multi-byte whitespace char and `apply()` panicked slicing there.
+    // Match split_whitespace's Unicode boundaries so replacements start at valid byte offsets.
     let at_word_boundary = line_up_to_cursor.ends_with(char::is_whitespace);
 
     let (prefix_start, candidates) = match parts.len() {
         0 => {
-            // Empty line — suggest all commands
             let candidates: Vec<String> = COMMANDS.iter().map(|c| c.to_string()).collect();
             (end, candidates)
         }
         1 if !at_word_boundary => {
-            // Typing first word — match commands
             let prefix = parts[0];
             let candidates: Vec<String> = COMMANDS
                 .iter()
@@ -93,12 +86,10 @@ pub fn compute_completions(input: &str, cursor_pos: usize) -> Option<CompletionS
             (end - prefix.len(), candidates)
         }
         1 if at_word_boundary && parts[0] == "set" => {
-            // After "set " — suggest keys
             let candidates: Vec<String> = SET_KEYS.iter().map(|k| k.to_string()).collect();
             (end, candidates)
         }
         2 if !at_word_boundary && parts[0] == "set" => {
-            // Typing set key — match keys
             let prefix = parts[1];
             let candidates: Vec<String> = SET_KEYS
                 .iter()
@@ -108,12 +99,10 @@ pub fn compute_completions(input: &str, cursor_pos: usize) -> Option<CompletionS
             (end - prefix.len(), candidates)
         }
         2 if at_word_boundary && parts[0] == "set" && parts[1] == "algorithm" => {
-            // After "set algorithm " — suggest algorithms
             let candidates: Vec<String> = ALGORITHMS.iter().map(|a| a.to_string()).collect();
             (end, candidates)
         }
         3 if !at_word_boundary && parts[0] == "set" && parts[1] == "algorithm" => {
-            // Typing algorithm name
             let prefix = parts[2];
             let candidates: Vec<String> = ALGORITHMS
                 .iter()
