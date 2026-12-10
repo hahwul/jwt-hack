@@ -353,7 +353,11 @@ fn execute_server(host: &str, port: u16, api_key: Option<&str>, output_json: boo
 
 /// Parses command-line arguments and executes the appropriate command
 pub fn execute() {
-    let cli = match Cli::try_parse() {
+    let mut args: Vec<_> = std::env::args_os().collect();
+    if args.len() == 1 {
+        args.push("--help".into());
+    }
+    let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(error) => {
             if error.kind() == clap::error::ErrorKind::DisplayHelp {
@@ -669,7 +673,10 @@ pub fn execute() {
             mcp::execute();
         }
         Some(Commands::Shell) => {
-            shell::execute();
+            if let Err(e) = shell::execute() {
+                crate::utils::log_error(format!("Shell error: {e}"));
+                std::process::exit(1);
+            }
         }
         Some(Commands::Server {
             host,
