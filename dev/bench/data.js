@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796903260664,
+  "lastUpdate": 1796906270646,
   "repoUrl": "https://github.com/hahwul/jwt-hack",
   "entries": {
     "jwt-hack benchmarks": [
@@ -527,6 +527,72 @@ window.BENCHMARK_DATA = {
             "name": "crack_brute_len3_lower",
             "value": 27122285,
             "range": "± 178038",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "hahwul@gmail.com",
+            "name": "hahwul",
+            "username": "hahwul"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4f34f9ff4727e30fbf1adef7f0e95fac2839c126",
+          "message": "fix: handle CLI help and shell viewport edge cases (#380)",
+          "timestamp": "2026-12-10T21:32:16+09:00",
+          "tree_id": "148ad28978558f25068d2994182932ea3104818b",
+          "url": "https://github.com/hahwul/jwt-hack/commit/4f34f9ff4727e30fbf1adef7f0e95fac2839c126"
+        },
+        "date": 1796906269742,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "encode_hs256",
+            "value": 590,
+            "range": "± 22",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "encode_hs256_compressed",
+            "value": 5756,
+            "range": "± 142",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "decode",
+            "value": 730,
+            "range": "± 29",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256",
+            "value": 1378,
+            "range": "± 103",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256_fastpath",
+            "value": 966,
+            "range": "± 15",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_dict_8_words",
+            "value": 7600,
+            "range": "± 189",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_brute_len3_lower",
+            "value": 16994899,
+            "range": "± 475095",
             "unit": "ns/iter"
           }
         ]
