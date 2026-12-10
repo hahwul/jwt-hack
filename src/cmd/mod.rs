@@ -87,7 +87,7 @@ pub enum Commands {
         token: String,
 
         /// Secret key for HMAC algorithms (HS256, HS384, HS512)
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         secret: Option<String>,
 
         /// RSA, ECDSA, or EdDSA private key in PEM format for asymmetric algorithms

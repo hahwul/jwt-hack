@@ -8,8 +8,8 @@ pub const COMMANDS: &[&str] = &[
 pub const SET_KEYS: &[&str] = &["token", "secret", "algorithm", "private_key", "wordlist"];
 
 pub const ALGORITHMS: &[&str] = &[
-    "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "PS256", "PS384",
-    "PS512", "EdDSA", "none",
+    "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256",
+    "PS384", "PS512", "EdDSA", "none",
 ];
 
 /// Represents the tab-completion state
@@ -173,6 +173,13 @@ mod tests {
     fn test_set_algorithm_partial() {
         let state = compute_completions("set algorithm HS", 16).unwrap();
         assert_eq!(state.candidates, vec!["HS256", "HS384", "HS512"]);
+    }
+
+    #[test]
+    fn test_set_algorithm_completes_es512() {
+        let input = "set algorithm ES5";
+        let state = compute_completions(input, input.len()).unwrap();
+        assert_eq!(state.candidates, vec!["ES512"]);
     }
 
     #[test]

@@ -50,3 +50,24 @@ fn encode_accepts_hyphen_prefixed_secrets() {
         assert!(jwt_hack::jwt::verify(token, secret).unwrap());
     }
 }
+
+#[test]
+fn verify_accepts_hyphen_prefixed_secrets() {
+    let dir = tempfile::tempdir().unwrap();
+    for secret in ["-9test-key", "--help"] {
+        let token = jwt_hack::jwt::encode(&serde_json::json!({}), secret, "HS256").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_jwt-hack"))
+            .env("XDG_CONFIG_HOME", dir.path())
+            .args(["--json", "verify", &token, "--secret", secret])
+            .output()
+            .unwrap();
+
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["valid"], true);
+    }
+}

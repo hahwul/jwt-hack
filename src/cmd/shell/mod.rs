@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
+    event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -258,6 +258,10 @@ struct AsyncResult {
 }
 
 fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
+    if key.kind == KeyEventKind::Release {
+        return;
+    }
+
     if let AppMode::Completing(_) = &app.mode {
         match key.code {
             KeyCode::Tab => {
@@ -315,17 +319,18 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
         (KeyModifiers::CONTROL, KeyCode::Char('w')) if app.cursor_position > 0 => {
             let before = &app.input[..app.cursor_position];
             let trimmed = before.trim_end();
-            let new_end = trimmed.rfind(' ').map(|i| i + 1).unwrap_or(0);
-            let after = &app.input[app.cursor_position..];
-            app.input = format!("{}{}", &app.input[..new_end], after);
+            let word_len = trimmed.split_whitespace().next_back().map_or(0, str::len);
+            let new_end = trimmed.len() - word_len;
+            app.input.replace_range(new_end..app.cursor_position, "");
             app.cursor_position = new_end;
         }
         (_, KeyCode::Enter) => {
             let line = app.input.trim().to_string();
             if !line.is_empty() {
-                app.push_command_echo(&line);
-                // Keep commands that contain secrets out of the plaintext history file.
-                if !is_sensitive_command(&line) {
+                if let Some(key) = sensitive_set_key(&line) {
+                    app.push_command_echo(&format!("set {key} ****"));
+                } else {
+                    app.push_command_echo(&line);
                     app.history.add(&line);
                 }
                 handle_command(&line, app, tx);
@@ -408,22 +413,26 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
 
 const SET_KEYS: &[&str] = &["token", "secret", "algorithm", "private_key", "wordlist"];
 
-/// Whether a shell command line carries a secret that must not be written to the
-/// plaintext history file (e.g. `set secret <value>` or `set private_key <path>`).
-fn is_sensitive_command(line: &str) -> bool {
+/// Identify assignments whose values should be omitted from the echo and history.
+fn sensitive_set_key(line: &str) -> Option<&str> {
     let mut parts = line.split_whitespace();
-    if parts.next().map(|c| c.eq_ignore_ascii_case("set")) != Some(true) {
-        return false;
+    if !parts.next()?.eq_ignore_ascii_case("set") {
+        return None;
     }
-    matches!(
-        parts.next().map(|k| k.to_ascii_lowercase()).as_deref(),
-        Some("secret") | Some("private_key")
-    )
+    parts
+        .next()
+        .filter(|key| key.eq_ignore_ascii_case("secret") || key.eq_ignore_ascii_case("private_key"))
+}
+
+fn split_first_word(input: &str) -> (&str, &str) {
+    let input = input.trim_start();
+    let (word, rest) = input.split_once(char::is_whitespace).unwrap_or((input, ""));
+    (word, rest.trim_start())
 }
 
 fn handle_command(line: &str, app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
-    let parts: Vec<&str> = line.splitn(3, ' ').collect();
-    let cmd = parts[0].to_lowercase();
+    let (cmd, args) = split_first_word(line);
+    let cmd = cmd.to_lowercase();
 
     match cmd.as_str() {
         "exit" | "quit" => {
@@ -435,13 +444,13 @@ fn handle_command(line: &str, app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
             app.output_lines = Text::default();
             app.scroll_offset = 0;
         }
-        "set" => handle_set(&parts, app),
-        "decode" => handle_decode(&parts, app),
-        "encode" => handle_encode(&parts, app),
-        "verify" => handle_verify(&parts, app),
-        "crack" => handle_crack(&parts, app, tx),
-        "payload" => handle_payload(&parts, app),
-        "scan" => handle_scan(&parts, app, tx),
+        "set" => handle_set(args, app),
+        "decode" => handle_decode(args, app),
+        "encode" => handle_encode(args, app),
+        "verify" => handle_verify(args, app),
+        "crack" => handle_crack(args, app, tx),
+        "payload" => handle_payload(args, app),
+        "scan" => handle_scan(args, app, tx),
         _ => {
             app.push_error(&format!("Unknown command: {cmd}"));
             app.push_output_raw("  Type 'help' for available commands.");
@@ -601,15 +610,13 @@ fn render_show(app: &mut App) {
     app.scroll_to_bottom();
 }
 
-fn handle_set(parts: &[&str], app: &mut App) {
-    if parts.len() < 3 {
+fn handle_set(args: &str, app: &mut App) {
+    let (key, value) = split_first_word(args);
+    if value.is_empty() {
         app.push_error("Usage: set <key> <value>");
         app.push_output_raw(&format!("  Keys: {}", SET_KEYS.join(", ")));
         return;
     }
-
-    let key = parts[1];
-    let value = parts[2];
 
     match key {
         "token" => {
@@ -649,16 +656,12 @@ fn handle_set(parts: &[&str], app: &mut App) {
 }
 
 /// Resolve the token to use: inline argument or session token
-fn resolve_token<'a>(parts: &'a [&'a str], session: &'a Session) -> Option<&'a str> {
-    if parts.len() > 1 {
-        Some(parts[1])
-    } else {
-        session.token.as_deref()
-    }
+fn resolve_token<'a>(args: &'a str, session: &'a Session) -> Option<&'a str> {
+    args.split_whitespace().next().or(session.token.as_deref())
 }
 
-fn handle_decode(parts: &[&str], app: &mut App) {
-    let token = match resolve_token(parts, &app.session) {
+fn handle_decode(args: &str, app: &mut App) {
+    let token = match resolve_token(args, &app.session) {
         Some(t) => t.to_string(),
         None => {
             app.push_error("No token provided. Use 'set token <jwt>' or 'decode <jwt>'");
@@ -671,17 +674,16 @@ fn handle_decode(parts: &[&str], app: &mut App) {
     app.push_output(output.text);
 }
 
-fn handle_encode(parts: &[&str], app: &mut App) {
-    if parts.len() < 2 {
+fn handle_encode(json_str: &str, app: &mut App) {
+    if json_str.is_empty() {
         app.push_error("Usage: encode <json>");
         return;
     }
 
-    let json_str = parts[1..].join(" ");
     let session = app.session.clone();
     let output = capture::capture_command_output(|| {
         super::encode::execute(
-            &json_str,
+            json_str,
             session.secret.as_deref(),
             session.private_key.as_ref(),
             &session.algorithm,
@@ -694,8 +696,8 @@ fn handle_encode(parts: &[&str], app: &mut App) {
     app.push_output(output.text);
 }
 
-fn handle_verify(parts: &[&str], app: &mut App) {
-    let token = match resolve_token(parts, &app.session) {
+fn handle_verify(args: &str, app: &mut App) {
+    let token = match resolve_token(args, &app.session) {
         Some(t) => t.to_string(),
         None => {
             app.push_error("No token provided. Use 'set token <jwt>' or 'verify <jwt>'");
@@ -714,8 +716,8 @@ fn handle_verify(parts: &[&str], app: &mut App) {
     app.push_output(output.text);
 }
 
-fn handle_crack(parts: &[&str], app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
-    let token = match resolve_token(parts, &app.session) {
+fn handle_crack(args: &str, app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
+    let token = match resolve_token(args, &app.session) {
         Some(t) => t.to_string(),
         None => {
             app.push_error("No token provided. Use 'set token <jwt>' or 'crack <jwt>'");
@@ -750,8 +752,8 @@ fn handle_crack(parts: &[&str], app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
     });
 }
 
-fn handle_payload(parts: &[&str], app: &mut App) {
-    let token = match resolve_token(parts, &app.session) {
+fn handle_payload(args: &str, app: &mut App) {
+    let token = match resolve_token(args, &app.session) {
         Some(t) => t.to_string(),
         None => {
             app.push_error("No token provided. Use 'set token <jwt>' or 'payload <jwt>'");
@@ -764,8 +766,8 @@ fn handle_payload(parts: &[&str], app: &mut App) {
     app.push_output(output.text);
 }
 
-fn handle_scan(parts: &[&str], app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
-    let token = match resolve_token(parts, &app.session) {
+fn handle_scan(args: &str, app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
+    let token = match resolve_token(args, &app.session) {
         Some(t) => t.to_string(),
         None => {
             app.push_error("No token provided. Use 'set token <jwt>' or 'scan <jwt>'");
@@ -856,16 +858,81 @@ mod tests {
     }
 
     #[test]
-    fn test_is_sensitive_command() {
-        // Secret-bearing commands must be kept out of the plaintext history file.
-        assert!(is_sensitive_command("set secret hunter2"));
-        assert!(is_sensitive_command("  SET   Secret   hunter2  "));
-        assert!(is_sensitive_command("set private_key /path/to/key.pem"));
-        assert!(!is_sensitive_command("set token eyJ..."));
-        assert!(!is_sensitive_command("set algorithm HS256"));
-        assert!(!is_sensitive_command("decode eyJ..."));
-        assert!(!is_sensitive_command("set"));
-        assert!(!is_sensitive_command(""));
+    fn enter_preserves_spaces_in_set_values_and_masks_the_secret() {
+        let mut app = App::new();
+        let (tx, _rx) = mpsc::channel();
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        app.input = "set\u{3000}secret   spaced  value".into();
+        app.cursor_position = app.input.len();
+        handle_key_event(enter, &mut app, &tx);
+
+        assert_eq!(app.session.secret.as_deref(), Some("spaced  value"));
+        let output = app.output_lines.to_string();
+        assert!(output.contains("set secret ****"), "{output}");
+        assert!(!output.contains("spaced  value"), "{output}");
+
+        app.input = "set   private_key /tmp/key with spaces.pem".into();
+        app.cursor_position = app.input.len();
+        handle_key_event(enter, &mut app, &tx);
+        assert_eq!(
+            app.session.private_key,
+            Some(PathBuf::from("/tmp/key with spaces.pem"))
+        );
+    }
+
+    #[test]
+    fn ctrl_w_understands_unicode_whitespace() {
+        let mut app = App::new();
+        let (tx, _rx) = mpsc::channel();
+        let prefix = "set\u{3000}";
+        app.input = format!("{prefix}비밀 trailing");
+        app.cursor_position = format!("{prefix}비밀").len();
+
+        handle_key_event(
+            KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
+            &mut app,
+            &tx,
+        );
+
+        assert_eq!(app.input, format!("{prefix} trailing"));
+        assert_eq!(app.cursor_position, prefix.len());
+    }
+
+    #[test]
+    fn key_release_does_not_repeat_an_edit() {
+        let mut app = App::new();
+        let (tx, _rx) = mpsc::channel();
+        let key = KeyCode::Char('a');
+        let modifiers = KeyModifiers::NONE;
+        handle_key_event(KeyEvent::new(key, modifiers), &mut app, &tx);
+        handle_key_event(
+            KeyEvent::new_with_kind(key, modifiers, crossterm::event::KeyEventKind::Release),
+            &mut app,
+            &tx,
+        );
+        assert_eq!(app.input, "a");
+    }
+
+    #[test]
+    fn test_sensitive_set_key() {
+        assert_eq!(sensitive_set_key("set secret hunter2"), Some("secret"));
+        assert_eq!(
+            sensitive_set_key("  SET   Secret   hunter2  "),
+            Some("Secret")
+        );
+        assert_eq!(
+            sensitive_set_key("set private_key /path/to/key.pem"),
+            Some("private_key")
+        );
+        for line in [
+            "set token eyJ...",
+            "set algorithm HS256",
+            "decode eyJ...",
+            "set",
+            "",
+        ] {
+            assert_eq!(sensitive_set_key(line), None);
+        }
     }
 
     #[test]
@@ -1087,8 +1154,10 @@ mod tests {
     #[test]
     fn test_resolve_token_inline() {
         let session = Session::default();
-        let parts = vec!["decode", "inline_token"];
-        assert_eq!(resolve_token(&parts, &session), Some("inline_token"));
+        assert_eq!(
+            resolve_token("inline_token", &session),
+            Some("inline_token")
+        );
     }
 
     #[test]
@@ -1097,15 +1166,13 @@ mod tests {
             token: Some("session_token".to_string()),
             ..Default::default()
         };
-        let parts = vec!["decode"];
-        assert_eq!(resolve_token(&parts, &session), Some("session_token"));
+        assert_eq!(resolve_token("", &session), Some("session_token"));
     }
 
     #[test]
     fn test_resolve_token_none() {
         let session = Session::default();
-        let parts = vec!["decode"];
-        assert_eq!(resolve_token(&parts, &session), None);
+        assert_eq!(resolve_token("", &session), None);
     }
 
     #[test]
