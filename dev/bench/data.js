@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796824612004,
+  "lastUpdate": 1796903260664,
   "repoUrl": "https://github.com/hahwul/jwt-hack",
   "entries": {
     "jwt-hack benchmarks": [
@@ -461,6 +461,72 @@ window.BENCHMARK_DATA = {
             "name": "crack_brute_len3_lower",
             "value": 26299911,
             "range": "± 626495",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "hahwul@gmail.com",
+            "name": "hahwul",
+            "username": "hahwul"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b7665e19a5d5c44103ae4d84b981161c205d3616",
+          "message": "fix: handle JWT verification and shell input edge cases (#379)",
+          "timestamp": "2026-12-10T20:41:16+09:00",
+          "tree_id": "2f7fb52aeec90f322c3e890586c8abcd5101894a",
+          "url": "https://github.com/hahwul/jwt-hack/commit/b7665e19a5d5c44103ae4d84b981161c205d3616"
+        },
+        "date": 1796903259750,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "encode_hs256",
+            "value": 1012,
+            "range": "± 11",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "encode_hs256_compressed",
+            "value": 12512,
+            "range": "± 20",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "decode",
+            "value": 1151,
+            "range": "± 3",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256",
+            "value": 2210,
+            "range": "± 12",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "verify_hs256_fastpath",
+            "value": 1526,
+            "range": "± 19",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_dict_8_words",
+            "value": 12222,
+            "range": "± 186",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "crack_brute_len3_lower",
+            "value": 27122285,
+            "range": "± 178038",
             "unit": "ns/iter"
           }
         ]
