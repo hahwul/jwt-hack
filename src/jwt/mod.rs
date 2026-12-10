@@ -735,15 +735,15 @@ fn validate_time_claims(claims: &Value, options: &VerifyOptions) -> Result<()> {
     if !options.validate_exp && !options.validate_nbf {
         return Ok(());
     }
-    let now = unix_now()?;
-    let leeway = options.leeway as i64;
+    let now = i128::from(unix_now()?);
+    let leeway = i128::from(options.leeway);
 
     if options.validate_exp {
         if let Some(exp) = claims.get("exp") {
             let exp = crate::utils::numeric_date_seconds(exp).ok_or_else(|| {
                 anyhow!(JwtError::Other("InvalidClaimFormat(\"exp\")".to_string()))
             })?;
-            if exp < now - leeway {
+            if i128::from(exp) < now - leeway {
                 return Err(anyhow!(JwtError::ExpiredSignature));
             }
         }
@@ -753,7 +753,7 @@ fn validate_time_claims(claims: &Value, options: &VerifyOptions) -> Result<()> {
             let nbf = crate::utils::numeric_date_seconds(nbf).ok_or_else(|| {
                 anyhow!(JwtError::Other("InvalidClaimFormat(\"nbf\")".to_string()))
             })?;
-            if nbf > now + leeway {
+            if i128::from(nbf) > now + leeway {
                 return Err(anyhow!(JwtError::ImmatureSignature));
             }
         }
@@ -2162,6 +2162,21 @@ mod tests {
             result.is_err(),
             "Verification of expired token should return an error. Result: {result:?}"
         );
+    }
+
+    #[test]
+    fn test_verify_time_claims_with_large_leeway() {
+        let token = encode(&json!({"exp": 0, "nbf": i64::MAX}), "test-key", "HS256").unwrap();
+
+        for leeway in [i64::MAX as u64, u64::MAX] {
+            let options = VerifyOptions {
+                key_data: VerifyKeyData::Secret("test-key"),
+                validate_exp: true,
+                validate_nbf: true,
+                leeway,
+            };
+            assert!(verify_with_options(&token, &options).unwrap());
+        }
     }
 
     #[test]
