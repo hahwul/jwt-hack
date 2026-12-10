@@ -18,9 +18,5 @@ fn main() {
         eprintln!("Logger initialization error: {e}");
     }
 
-    if std::env::args_os().len() <= 1 {
-        printing::banner();
-    }
-
     cmd::execute();
 }

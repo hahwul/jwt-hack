@@ -1,8 +1,48 @@
+use std::process::Command;
+
+#[test]
+fn bare_invocation_prints_root_help_even_with_a_bad_default_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let config_dir = dir.path().join("jwt-hack");
+    std::fs::create_dir(&config_dir).unwrap();
+    std::fs::write(config_dir.join("config.toml"), "default_algorithm =").unwrap();
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_jwt-hack"));
+    command.env("XDG_CONFIG_HOME", dir.path());
+    let bare = command.output().unwrap();
+    let help = command.arg("--help").output().unwrap();
+
+    assert!(bare.status.success(), "{:?}", bare);
+    assert!(help.status.success(), "{:?}", help);
+    assert_eq!(bare.stdout, help.stdout);
+    assert_eq!(bare.stderr, help.stderr);
+    assert!(String::from_utf8_lossy(&bare.stdout).contains("Usage: jwt-hack"));
+    assert_eq!(
+        String::from_utf8_lossy(&bare.stderr)
+            .matches("JSON Web Token Hack Toolkit")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn shell_requires_a_terminal_and_leaves_piped_stdout_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_jwt-hack"))
+        .env("XDG_CONFIG_HOME", dir.path())
+        .arg("shell")
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("requires an interactive terminal"));
+}
+
 #[cfg(unix)]
 #[test]
 fn native_config_path_reaches_config_loader() {
     use std::os::unix::ffi::OsStrExt;
-    use std::process::Command;
 
     let dir = tempfile::tempdir().unwrap();
     let config = dir

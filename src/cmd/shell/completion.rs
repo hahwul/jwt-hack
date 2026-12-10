@@ -70,6 +70,9 @@ pub fn compute_completions(input: &str, cursor_pos: usize) -> Option<CompletionS
     let parts: Vec<&str> = line_up_to_cursor.split_whitespace().collect();
     // Match split_whitespace's Unicode boundaries so replacements start at valid byte offsets.
     let at_word_boundary = line_up_to_cursor.ends_with(char::is_whitespace);
+    let is_set = parts
+        .first()
+        .is_some_and(|part| part.eq_ignore_ascii_case("set"));
 
     let (prefix_start, candidates) = match parts.len() {
         0 => {
@@ -77,19 +80,19 @@ pub fn compute_completions(input: &str, cursor_pos: usize) -> Option<CompletionS
             (end, candidates)
         }
         1 if !at_word_boundary => {
-            let prefix = parts[0];
+            let prefix = parts[0].to_ascii_lowercase();
             let candidates: Vec<String> = COMMANDS
                 .iter()
-                .filter(|c| c.starts_with(prefix))
+                .filter(|c| c.starts_with(&prefix))
                 .map(|c| c.to_string())
                 .collect();
             (end - prefix.len(), candidates)
         }
-        1 if at_word_boundary && parts[0] == "set" => {
+        1 if at_word_boundary && is_set => {
             let candidates: Vec<String> = SET_KEYS.iter().map(|k| k.to_string()).collect();
             (end, candidates)
         }
-        2 if !at_word_boundary && parts[0] == "set" => {
+        2 if !at_word_boundary && is_set => {
             let prefix = parts[1];
             let candidates: Vec<String> = SET_KEYS
                 .iter()
@@ -98,15 +101,15 @@ pub fn compute_completions(input: &str, cursor_pos: usize) -> Option<CompletionS
                 .collect();
             (end - prefix.len(), candidates)
         }
-        2 if at_word_boundary && parts[0] == "set" && parts[1] == "algorithm" => {
+        2 if at_word_boundary && is_set && parts[1] == "algorithm" => {
             let candidates: Vec<String> = ALGORITHMS.iter().map(|a| a.to_string()).collect();
             (end, candidates)
         }
-        3 if !at_word_boundary && parts[0] == "set" && parts[1] == "algorithm" => {
-            let prefix = parts[2];
+        3 if !at_word_boundary && is_set && parts[1] == "algorithm" => {
+            let prefix = parts[2].to_ascii_lowercase();
             let candidates: Vec<String> = ALGORITHMS
                 .iter()
-                .filter(|a| a.starts_with(prefix))
+                .filter(|a| a.to_ascii_lowercase().starts_with(&prefix))
                 .map(|a| a.to_string())
                 .collect();
             (end - prefix.len(), candidates)
@@ -148,6 +151,18 @@ mod tests {
         let state = compute_completions("dec", 3).unwrap();
         assert_eq!(state.candidates, vec!["decode"]);
         assert_eq!(state.replacement_range.start, 0);
+    }
+
+    #[test]
+    fn completion_matches_command_and_algorithm_casing_accepted_by_the_shell() {
+        for (input, completed) in [
+            ("DeC", "decode "),
+            ("SET to", "SET token "),
+            ("SET algorithm edd", "SET algorithm EdDSA "),
+        ] {
+            let state = compute_completions(input, input.len()).unwrap();
+            assert_eq!(state.apply(), (completed.to_owned(), completed.len()));
+        }
     }
 
     #[test]

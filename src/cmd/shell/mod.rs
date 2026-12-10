@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -70,8 +70,11 @@ pub struct App {
     pub session: Session,
     pub input: String,
     pub cursor_position: usize,
+    input_scroll: usize,
     pub output_lines: Text<'static>,
-    pub scroll_offset: usize,
+    rows_from_bottom: u16,
+    output_height: u16,
+    max_scroll: u16,
     pub history: History,
     history_draft: Option<(String, usize)>,
     pub mode: AppMode,
@@ -87,8 +90,11 @@ impl App {
             session: Session::default(),
             input: String::new(),
             cursor_position: 0,
+            input_scroll: 0,
             output_lines: Text::default(),
-            scroll_offset: 0,
+            rows_from_bottom: 0,
+            output_height: 0,
+            max_scroll: 0,
             history: History::new(1000),
             history_draft: None,
             mode: AppMode::Normal,
@@ -162,8 +168,7 @@ impl App {
     }
 
     fn scroll_to_bottom(&mut self) {
-        let total = self.output_lines.lines.len();
-        self.scroll_offset = total;
+        self.rows_from_bottom = 0;
     }
 
     /// Drop the oldest output lines once the buffer exceeds [`MAX_OUTPUT_LINES`].
@@ -176,27 +181,24 @@ impl App {
         if len > MAX_OUTPUT_LINES {
             let drop = len - MAX_OUTPUT_LINES;
             self.output_lines.lines.drain(0..drop);
-            self.scroll_offset = self.scroll_offset.saturating_sub(drop);
         }
-    }
-
-    fn visible_height(&self) -> usize {
-        // Approximate; actual value depends on terminal size.
-        // The UI renderer will clamp this.
-        20
     }
 }
 
 /// Entry point for the interactive shell
-pub fn execute() {
-    match run_tui() {
-        Ok(()) => {}
-        Err(e) => {
-            let _ = disable_raw_mode();
-            let _ = execute!(io::stdout(), LeaveAlternateScreen);
-            utils::log_error(format!("Shell error: {e}"));
-        }
+pub fn execute() -> io::Result<()> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err(io::Error::other(
+            "The shell requires an interactive terminal.",
+        ));
     }
+
+    let result = run_tui();
+    if result.is_err() {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen);
+    }
+    result
 }
 
 fn run_tui() -> io::Result<()> {
@@ -219,23 +221,31 @@ fn run_tui() -> io::Result<()> {
 
     let (tx, rx) = mpsc::channel::<AsyncResult>();
 
+    let mut needs_draw = true;
     loop {
         // Bound the output buffer because the renderer clones it for each frame.
         app.enforce_output_cap();
         // Pause rendering during stdout capture to keep terminal frames out of captured output.
-        if !capture::capture_in_progress() {
-            terminal.draw(|frame| ui::render(frame, &app))?;
+        if needs_draw && !capture::capture_in_progress() {
+            terminal.draw(|frame| ui::render(frame, &mut app))?;
+            needs_draw = false;
         }
 
         if let Ok(result) = rx.try_recv() {
             app.push_output(result.output);
             app.push_output_raw(""); // blank line
+            needs_draw = true;
         }
 
         // Poll for events with a short timeout for responsive async updates
         if event::poll(std::time::Duration::from_millis(50))? {
-            if let Event::Key(key) = event::read()? {
-                handle_key_event(key, &mut app, &tx);
+            match event::read()? {
+                Event::Key(key) => {
+                    handle_key_event(key, &mut app, &tx);
+                    needs_draw = true;
+                }
+                Event::Resize(..) => needs_draw = true,
+                _ => {}
             }
         }
 
@@ -334,11 +344,12 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
                     app.history.add(&line);
                 }
                 handle_command(&line, app, tx);
-                app.input.clear();
-                app.cursor_position = 0;
-                app.history.reset_navigation();
-                app.history_draft = None;
             }
+            app.input.clear();
+            app.cursor_position = 0;
+            app.input_scroll = 0;
+            app.history.reset_navigation();
+            app.history_draft = None;
         }
         (_, KeyCode::Tab) => {
             if let Some(state) = completion::compute_completions(&app.input, app.cursor_position) {
@@ -388,11 +399,13 @@ fn handle_key_event(key: KeyEvent, app: &mut App, tx: &mpsc::Sender<AsyncResult>
             app.cursor_position = app.input.len();
         }
         (_, KeyCode::PageUp) => {
-            let scroll_amount = app.visible_height();
-            app.scroll_offset = app.scroll_offset.saturating_sub(scroll_amount);
+            app.rows_from_bottom = app
+                .rows_from_bottom
+                .saturating_add(app.output_height)
+                .min(app.max_scroll);
         }
         (_, KeyCode::PageDown) => {
-            app.scroll_offset += app.visible_height();
+            app.rows_from_bottom = app.rows_from_bottom.saturating_sub(app.output_height);
         }
         (_, KeyCode::Backspace) if app.cursor_position > 0 => {
             if let Some(c) = app.input[..app.cursor_position].chars().next_back() {
@@ -442,7 +455,7 @@ fn handle_command(line: &str, app: &mut App, tx: &mpsc::Sender<AsyncResult>) {
         "show" => render_show(app),
         "clear" => {
             app.output_lines = Text::default();
-            app.scroll_offset = 0;
+            app.scroll_to_bottom();
         }
         "set" => handle_set(args, app),
         "decode" => handle_decode(args, app),
@@ -962,6 +975,30 @@ mod tests {
 
         assert_eq!(app.input, "help");
         assert_eq!(app.cursor_position, 2);
+    }
+
+    #[test]
+    fn submitting_a_blank_line_clears_input_and_finishes_history_navigation() {
+        let mut app = App::new();
+        let (tx, _rx) = mpsc::channel();
+        app.history.add("show");
+        app.input = "help".to_owned();
+        app.cursor_position = 4;
+
+        for (code, modifiers) in [
+            (KeyCode::Up, KeyModifiers::NONE),
+            (KeyCode::Char('u'), KeyModifiers::CONTROL),
+            (KeyCode::Char(' '), KeyModifiers::NONE),
+        ] {
+            handle_key_event(KeyEvent::new(code, modifiers), &mut app, &tx);
+        }
+        for code in [KeyCode::Enter, KeyCode::Down] {
+            handle_key_event(KeyEvent::new(code, KeyModifiers::NONE), &mut app, &tx);
+        }
+
+        assert!(app.input.is_empty());
+        assert_eq!(app.cursor_position, 0);
+        assert!(app.history_draft.is_none());
     }
 
     #[test]
