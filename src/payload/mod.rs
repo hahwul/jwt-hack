@@ -1555,6 +1555,11 @@ pub fn generate_claims_exp_payload(token: &str) -> Result<Vec<String>> {
         c.insert("exp".into(), json!(true));
         payloads.push(none_token_from_claims(&c)?);
     }
+    for value in [json!([]), json!({ "seconds": far_future })] {
+        let mut c = base.clone();
+        c.insert("exp".into(), value);
+        payloads.push(none_token_from_claims(&c)?);
+    }
     {
         let mut c = base.clone();
         c.remove("nbf");
@@ -1576,6 +1581,11 @@ pub fn generate_claims_exp_payload(token: &str) -> Result<Vec<String>> {
         c.insert("nbf".into(), json!("0"));
         payloads.push(none_token_from_claims(&c)?);
     }
+    for value in [serde_json::Value::Null, json!(true), json!([]), json!({})] {
+        let mut c = base.clone();
+        c.insert("nbf".into(), value);
+        payloads.push(none_token_from_claims(&c)?);
+    }
     // iat far in the future.
     {
         let mut c = base.clone();
@@ -1590,6 +1600,11 @@ pub fn generate_claims_exp_payload(token: &str) -> Result<Vec<String>> {
     {
         let mut c = base.clone();
         c.remove("iat");
+        payloads.push(none_token_from_claims(&c)?);
+    }
+    for value in [serde_json::Value::Null, json!(true), json!(-1), json!([])] {
+        let mut c = base.clone();
+        c.insert("iat".into(), value);
         payloads.push(none_token_from_claims(&c)?);
     }
 
@@ -3521,8 +3536,13 @@ mod tests {
         let mut saw_nbf_future = false;
         let mut saw_iat_string = false;
         let mut saw_iat_removed = false;
+        let mut saw_compound_type = false;
         for p in &payloads {
             let v = decode_claims(p);
+            saw_compound_type |= ["exp", "nbf", "iat"].iter().any(|claim| {
+                v.get(claim)
+                    .is_some_and(|value| value.is_array() || value.is_object())
+            });
             if let Some(exp) = v.get("exp") {
                 if exp.as_i64() == Some(253402300799) {
                     saw_far_int = true;
@@ -3550,6 +3570,7 @@ mod tests {
         assert!(saw_nbf_future, "expected far-future nbf probe");
         assert!(saw_iat_string, "expected numeric-string iat probe");
         assert!(saw_iat_removed, "expected removed iat probe");
+        assert!(saw_compound_type, "expected array/object time claim probes");
     }
 
     #[test]
