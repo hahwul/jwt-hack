@@ -78,7 +78,7 @@ jwt-hack payload "$TOKEN" --target none
 | Target | What it does |
 |--------|--------------|
 | `cty` | `cty` content-type values aimed at XXE and deserialization sinks. |
-| `crit` | Unknown, empty, duplicated, and malformed `crit` values that probe verifiers which mishandle the required string array. |
+| `crit` | Unknown, missing, empty, duplicated, and malformed `crit` entries that probe verifiers which mishandle the required string array. |
 | `b64` | RFC 7797 `b64: false` unencoded-payload variants. |
 | `zip` | `zip` compression variants plus a decompression-bomb probe. |
 | `typ_confusion` | `typ` set to other media types. |
