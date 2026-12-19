@@ -20,6 +20,7 @@ pub(crate) const PAYLOAD_TARGETS: &[&str] = &[
     "cty",
     "jwk_embed",
     "jwk_embed_ec",
+    "jwk_embed_oct",
     "crit",
     "b64",
     "empty_sig",
@@ -1063,6 +1064,31 @@ pub fn generate_jwk_embed_ec_payload(token: &str) -> Result<String> {
 
     info!("Generated EC jwk-embedded ES256 payload (signed with embedded key)");
     Ok(format!("{input}.{sig_b64}"))
+}
+
+/// Generate an HS256 JWT whose symmetric verification key is embedded as an `oct` JWK.
+pub fn generate_jwk_embed_oct_payload(token: &str) -> Result<String> {
+    let claims_part = extract_claims_part(token)?;
+    let mut secret = [0u8; 32];
+    openssl::rand::rand_bytes(&mut secret)?;
+    let key_b64 = general_purpose::URL_SAFE_NO_PAD.encode(secret);
+    let jwk = json!({
+        "kty": "oct",
+        "use": "sig",
+        "alg": "HS256",
+        "k": key_b64,
+    });
+    let header = json!({
+        "alg": "HS256",
+        "typ": "JWT",
+        "jwk": jwk,
+    });
+    let input = build_signing_input(&header, claims_part)?;
+    let token = sign_hs256(&input, &secret);
+    secret.zeroize();
+
+    info!("Generated oct JWK-embedded HS256 payload (signed with embedded key)");
+    Ok(token)
 }
 
 /// Emit the token in **JWS Flattened JSON Serialization** form.
@@ -2124,6 +2150,11 @@ pub fn generate_all_payloads(
         payloads.push(generate_jwk_embed_ec_payload(token)?);
     }
 
+    // Symmetric oct JWK embedded in the protected header.
+    if should_generate_all || targets.contains("jwk_embed_oct") {
+        payloads.push(generate_jwk_embed_oct_payload(token)?);
+    }
+
     // JWS Flattened JSON serialization
     if should_generate_all || targets.contains("jws_json") {
         payloads.extend(generate_jws_json_payload(token)?);
@@ -3091,6 +3122,24 @@ mod tests {
             "ES256 signature should verify: {:?}",
             res.err()
         );
+    }
+
+    #[test]
+    fn test_generate_jwk_embed_oct_payload_signs_with_embedded_key() {
+        let token = generate_jwk_embed_oct_payload(DUMMY_TOKEN).expect("oct embed ok");
+        let parts: Vec<&str> = token.split('.').collect();
+        assert_eq!(parts.len(), 3);
+
+        let header = get_header_from_token(&token).expect("header");
+        let jwk = header.get("jwk").expect("jwk present");
+        assert_eq!(jwk.get("kty").and_then(Value::as_str), Some("oct"));
+        assert_eq!(header.get("alg").and_then(Value::as_str), Some("HS256"));
+        let secret = URL_SAFE_NO_PAD
+            .decode(jwk.get("k").and_then(Value::as_str).expect("key bytes"))
+            .unwrap();
+        let signing_input = format!("{}.{}", parts[0], parts[1]);
+        let expected = hmac_sha256::HMAC::mac(signing_input.as_bytes(), &secret);
+        assert_eq!(parts[2], URL_SAFE_NO_PAD.encode(expected.as_slice()));
     }
 
     #[test]

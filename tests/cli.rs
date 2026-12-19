@@ -58,6 +58,7 @@ fn payload_help_lists_supported_targets() {
         "dup_key",
         "nested",
         "jws_json",
+        "jwk_embed_oct",
         "alg_family_swap",
         "none_sig",
         "header_quirks",

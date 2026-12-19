@@ -330,6 +330,21 @@ fn generate_payloads(
         }
     }
 
+    if should_generate_all || targets.contains("jwk_embed_oct") {
+        match crate::payload::generate_jwk_embed_oct_payload(token) {
+            Ok(payload) => {
+                println!(
+                    "\n{}",
+                    theme::subsection_line("jwk Embedded Header OCT (signed HS256)")
+                );
+                println!("  {payload}");
+            }
+            Err(e) => {
+                utils::log_warning(format!("Failed to generate jwk_embed_oct payload: {e}"));
+            }
+        }
+    }
+
     if should_generate_all || targets.contains("jws_json") {
         if let Ok(payloads) = crate::payload::generate_jws_json_payload(token) {
             for payload in payloads {
