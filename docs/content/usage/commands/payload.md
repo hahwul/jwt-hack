@@ -81,7 +81,7 @@ jwt-hack payload "$TOKEN" --target none
 |--------|--------------|
 | `cty` | `cty` content-type values aimed at XXE and deserialization sinks. |
 | `crit` | Unknown, missing, empty, duplicated, and malformed `crit` entries that probe verifiers which mishandle the required string array. |
-| `b64` | RFC 7797 `b64: false` unencoded-payload variants. |
+| `b64` | RFC 7797 `b64: false` variants, including raw-payload compact and Flattened JSON serializations signed over the unencoded claims bytes. |
 | `zip` | `zip` compression variants plus a decompression-bomb probe. |
 | `typ_confusion` | `typ` set to other media types. |
 | `dup_key` | Duplicate JSON keys (`alg`/`typ`/`kid`) in the header, built as raw JSON so dedup does not collapse them. |
