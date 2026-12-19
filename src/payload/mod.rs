@@ -592,9 +592,23 @@ pub fn generate_x5c_payload(token: &str) -> Result<Vec<String>> {
         })
         .collect();
 
+    let mut payloads = payloads?;
+    for x5c in [
+        serde_json::Value::Null,
+        json!("%%%"),
+        json!({ "certificate": "MIIC" }),
+        json!(0),
+        json!([]),
+        json!([""]),
+        json!([42]),
+    ] {
+        let header = json!({ "alg": "RS256", "typ": "JWT", "x5c": x5c });
+        payloads.push(encode_header_with_claims(&header, claims_part)?);
+    }
+
     info!("Generated x5c header injection payloads");
 
-    payloads
+    Ok(payloads)
 }
 
 /// Generate X.509 certificate-thumbprint (`x5t` / `x5t#S256`) key-selection probes.
@@ -2575,6 +2589,19 @@ mod tests {
         assert!(payloads.iter().all(|p| {
             let header = get_header_from_token(p).unwrap();
             header.as_object().unwrap().contains_key("x5c")
+        }));
+        let malformed_x5c: Vec<Value> = payloads
+            .iter()
+            .filter_map(|payload| get_header_from_token(payload))
+            .filter_map(|header| header.get("x5c").cloned())
+            .collect();
+        assert!(malformed_x5c.iter().any(Value::is_null));
+        assert!(malformed_x5c.iter().any(Value::is_string));
+        assert!(malformed_x5c.iter().any(Value::is_object));
+        assert!(malformed_x5c.iter().any(|value| {
+            value
+                .as_array()
+                .is_some_and(|chain| chain.first().is_some_and(Value::is_number))
         }));
     }
 
