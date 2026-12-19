@@ -84,7 +84,7 @@ jwt-hack payload "$TOKEN" --target none
 | `typ_confusion` | `typ` set to other media types. |
 | `dup_key` | Duplicate JSON keys (`alg`/`typ`/`kid`) in the header, built as raw JSON so dedup does not collapse them. |
 | `nested` | Nested JWT via `cty: JWT`. |
-| `header_quirks` | BOM, whitespace, and trailing-junk variations in the header JSON. |
+| `header_quirks` | BOM, whitespace, padded base64url segments, and trailing-junk variations. |
 | `jws_json` | JWS Flattened and General JSON Serializations, including a multi-signature probe, instead of compact form. |
 
 ### Signature
