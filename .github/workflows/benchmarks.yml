@@ -9,9 +9,7 @@ on:
     paths: ["**/*.rs", Cargo.toml, "benches/**"]
   workflow_dispatch:
 permissions:
-  contents: write
-  deployments: write
-  pull-requests: write
+  contents: read
 env:
   CARGO_TERM_COLOR: always
 jobs:
@@ -20,21 +18,57 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Run benchmarks
         run: cargo bench --bench jwt_benchmarks -- --output-format bencher | tee output.txt
-      - name: Store benchmark result & compare against baseline
+      - uses: actions/upload-artifact@v6
+        with:
+          name: benchmark-results
+          path: output.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  compare-pr:
+    if: github.event_name == 'pull_request'
+    needs: benchmark
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps: &report
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: benchmark-results
+          path: ${{ runner.temp }}/benchmark
+      - name: Compare benchmarks and update the baseline on main
         uses: benchmark-action/github-action-benchmark@v1
         continue-on-error: true
         with:
           name: jwt-hack benchmarks
           tool: cargo
-          output-file-path: output.txt
+          output-file-path: ${{ runner.temp }}/benchmark/output.txt
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          # Publish the baseline only from main; PRs compare against it read-only.
           auto-push: ${{ github.ref == 'refs/heads/main' }}
-          comment-on-alert: true
+          comment-on-alert: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
           summary-always: true
-          # Flag >200% regressions in a PR comment, but never fail the job.
           alert-threshold: "200%"
           fail-on-alert: false
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: benchmark
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps: *report
+
+  compare-manual:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    needs: benchmark
+    runs-on: ubuntu-latest
+    steps: *report
