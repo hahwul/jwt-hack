@@ -518,6 +518,8 @@ fn generate_url_payloads(
         "Z-Separator Bypass",
         "@-Separator Bypass",
         "CRLF Injection",
+        "Trusted-Host Prefix Bypass",
+        "Trusted-Host Query Bypass",
     ];
 
     for key_type in key_types {
