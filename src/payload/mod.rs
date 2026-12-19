@@ -1687,13 +1687,23 @@ fn jwe_probe_token(
     encrypted_key: &str,
     ciphertext: &str,
 ) -> Result<String> {
-    let ph = general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_string(protected)?.as_bytes());
     let (iv_len, tag_len) = match protected.get("enc").and_then(serde_json::Value::as_str) {
         Some("A128CBC-HS256") => (16, 16),
         Some("A192CBC-HS384") => (16, 24),
         Some("A256CBC-HS512") => (16, 32),
         _ => (12, 16),
     };
+    jwe_probe_token_with_lengths(protected, encrypted_key, ciphertext, iv_len, tag_len)
+}
+
+fn jwe_probe_token_with_lengths(
+    protected: &serde_json::Value,
+    encrypted_key: &str,
+    ciphertext: &str,
+    iv_len: usize,
+    tag_len: usize,
+) -> Result<String> {
+    let ph = general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_string(protected)?.as_bytes());
     let iv = general_purpose::URL_SAFE_NO_PAD.encode(vec![0u8; iv_len]);
     let tag = general_purpose::URL_SAFE_NO_PAD.encode(vec![0u8; tag_len]);
     Ok(format!("{ph}.{encrypted_key}.{iv}.{ciphertext}.{tag}"))
@@ -1781,6 +1791,29 @@ pub fn generate_jwe_probe_payload(token: &str) -> Result<Vec<String>> {
         payloads.push(jwe_probe_token(&header, "", claims_ct)?);
     }
     payloads.push(jwe_probe_token(&json!({ "alg": "dir" }), "", claims_ct)?);
+
+    // AES-GCM segment boundary checks: the standard IV is 12 bytes and the
+    // authentication tag is 16 bytes. Keep the protected header valid while
+    // varying one compact segment at a time.
+    let gcm_header = json!({ "alg": "dir", "enc": "A256GCM" });
+    for iv_len in [0, 1, 8, 16] {
+        payloads.push(jwe_probe_token_with_lengths(
+            &gcm_header,
+            "",
+            claims_ct,
+            iv_len,
+            16,
+        )?);
+    }
+    for tag_len in [0, 8, 12, 32] {
+        payloads.push(jwe_probe_token_with_lengths(
+            &gcm_header,
+            "",
+            claims_ct,
+            12,
+            tag_len,
+        )?);
+    }
 
     // --- alg:dir direct-key confusion (empty encrypted_key segment) ---
     for enc in [
@@ -3788,6 +3821,29 @@ mod tests {
             }),
             "expected a missing enc probe"
         );
+        let gcm_segment_lengths: Vec<(usize, usize)> = payloads
+            .iter()
+            .filter_map(|payload| {
+                let segments: Vec<_> = payload.split('.').collect();
+                if segments.len() != 5 {
+                    return None;
+                }
+                let header: Value =
+                    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(segments[0]).ok()?).ok()?;
+                (header.get("enc").and_then(Value::as_str) == Some("A256GCM")).then(|| {
+                    (
+                        URL_SAFE_NO_PAD.decode(segments[2]).unwrap().len(),
+                        URL_SAFE_NO_PAD.decode(segments[4]).unwrap().len(),
+                    )
+                })
+            })
+            .collect();
+        assert!(gcm_segment_lengths
+            .iter()
+            .any(|(iv, tag)| *iv != 12 && *tag == 16));
+        assert!(gcm_segment_lengths
+            .iter()
+            .any(|(iv, tag)| *iv == 12 && *tag != 16));
 
         let expected_lengths = [
             ("A128GCM", 12, 16),
@@ -3810,16 +3866,16 @@ mod tests {
                 .iter()
                 .find(|(enc, _, _)| header.get("enc").and_then(Value::as_str) == Some(*enc))
             {
-                assert_eq!(
-                    URL_SAFE_NO_PAD.decode(segments[2]).unwrap().len(),
-                    *expected_iv,
-                    "incorrect IV length for {payload}"
-                );
-                assert_eq!(
-                    URL_SAFE_NO_PAD.decode(segments[4]).unwrap().len(),
-                    *expected_tag,
-                    "incorrect tag length for {payload}"
-                );
+                let iv_len = URL_SAFE_NO_PAD.decode(segments[2]).unwrap().len();
+                let tag_len = URL_SAFE_NO_PAD.decode(segments[4]).unwrap().len();
+                // A256GCM also intentionally has isolated IV/tag length probes.
+                if header.get("enc").and_then(Value::as_str) == Some("A256GCM")
+                    && (iv_len != *expected_iv || tag_len != *expected_tag)
+                {
+                    continue;
+                }
+                assert_eq!(iv_len, *expected_iv, "incorrect IV length for {payload}");
+                assert_eq!(tag_len, *expected_tag, "incorrect tag length for {payload}");
             }
         }
     }
@@ -3833,7 +3889,7 @@ mod tests {
 
         let gcm = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
         let gcm_probes = generate_jwe_probe_payload(gcm).expect("GCM JWE probes");
-        assert_eq!(gcm_probes.len(), 42, "GCM must not get CBC oracle probes");
+        assert_eq!(gcm_probes.len(), 50, "GCM must not get CBC oracle probes");
         assert!(!gcm_probes.contains(&gcm.to_string()));
     }
 
