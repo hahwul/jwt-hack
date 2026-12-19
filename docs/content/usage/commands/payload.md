@@ -56,7 +56,7 @@ jwt-hack payload "$TOKEN" --target none
 | Target | What it does |
 |--------|--------------|
 | `kid_sql` | SQL injection strings in `kid`. |
-| `kid_traversal` | Path traversal in `kid` pointing at a known file, signed with that file's bytes as the secret. |
+| `kid_traversal` | Unix, Windows, and URL-encoded path traversal in `kid`, including known-empty-file paths signed with empty bytes. |
 | `kid_predictable` | Predictable key-file paths in `kid`. |
 | `kid_wildcard` | Empty, null, and wildcard `kid` fallbacks, HS256-signed with an empty secret. |
 | `kid_injection` | NoSQL (e.g. `{"$ne":null}`), OS command, SSTI, LDAP, and CRLF vectors in `kid`, emitted unsigned since the sink fires at key lookup. |

