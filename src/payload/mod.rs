@@ -1748,6 +1748,20 @@ pub fn generate_jwe_probe_payload(token: &str) -> Result<Vec<String>> {
         payloads.push(jwe_probe_token(&header, &dummy_ek, claims_ct)?);
     }
 
+    // Malformed or unsupported content-encryption identifiers and types.
+    for enc in [
+        serde_json::Value::Null,
+        json!(false),
+        json!(0),
+        json!("A128GCM "),
+        json!([]),
+        json!({}),
+    ] {
+        let header = json!({ "alg": "dir", "enc": enc });
+        payloads.push(jwe_probe_token(&header, "", claims_ct)?);
+    }
+    payloads.push(jwe_probe_token(&json!({ "alg": "dir" }), "", claims_ct)?);
+
     // --- alg:dir direct-key confusion (empty encrypted_key segment) ---
     for enc in [
         "A128GCM",
@@ -3680,6 +3694,37 @@ mod tests {
                 "missing enc variant {encryption}"
             );
         }
+        assert!(
+            payloads.iter().any(|payload| {
+                let segments: Vec<_> = payload.split('.').collect();
+                segments.len() == 5
+                    && URL_SAFE_NO_PAD
+                        .decode(segments[0])
+                        .ok()
+                        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                        .is_some_and(|header| {
+                            header.get("enc").is_some_and(|enc| {
+                                enc.is_null()
+                                    || enc.is_boolean()
+                                    || enc.is_number()
+                                    || enc.is_array()
+                            })
+                        })
+            }),
+            "expected malformed enc value probes"
+        );
+        assert!(
+            payloads.iter().any(|payload| {
+                let segments: Vec<_> = payload.split('.').collect();
+                segments.len() == 5
+                    && URL_SAFE_NO_PAD
+                        .decode(segments[0])
+                        .ok()
+                        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                        .is_some_and(|header| !header.as_object().unwrap().contains_key("enc"))
+            }),
+            "expected a missing enc probe"
+        );
 
         let expected_lengths = [
             ("A128GCM", 12, 16),
@@ -3725,7 +3770,7 @@ mod tests {
 
         let gcm = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
         let gcm_probes = generate_jwe_probe_payload(gcm).expect("GCM JWE probes");
-        assert_eq!(gcm_probes.len(), 28, "GCM must not get CBC oracle probes");
+        assert_eq!(gcm_probes.len(), 35, "GCM must not get CBC oracle probes");
         assert!(!gcm_probes.contains(&gcm.to_string()));
     }
 
