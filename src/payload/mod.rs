@@ -1632,6 +1632,8 @@ pub fn generate_jwe_probe_payload(token: &str) -> Result<Vec<String>> {
 
 // NIST curve group orders (n), big-endian hex — constant per curve.
 const P256_ORDER_HEX: &str = "FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551";
+const SECP256K1_ORDER_HEX: &str =
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141";
 const P384_ORDER_HEX: &str = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973";
 const P521_ORDER_HEX: &str = "01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409";
 
@@ -1648,7 +1650,7 @@ fn left_pad_to(mut bytes: Vec<u8>, size: usize) -> Vec<u8> {
 
 /// Generate signature malleability / structural signature probe payloads.
 ///
-/// For **ECDSA** tokens (ES256/384/512) this produces a genuinely valid
+/// For **ECDSA** tokens (ES256/384/512 and ES256K) this produces a genuinely valid
 /// alternative signature via the classic `s' = n - s` high-S malleability:
 /// verifiers that don't enforce low-S (e.g. OpenSSL's default `ECDSA_verify`,
 /// unlike ring) accept it for the *same* message. It also emits a DER-encoded
@@ -1669,10 +1671,11 @@ pub fn generate_sig_malleability_payload(token: &str) -> Result<Vec<String>> {
     let mut payloads = Vec::new();
 
     // --- ECDSA high-S malleability + DER-encoding variants ---
-    if matches!(alg.as_str(), "ES256" | "ES384" | "ES512") {
+    if matches!(alg.as_str(), "ES256" | "ES256K" | "ES384" | "ES512") {
         if let Ok(sig) = general_purpose::URL_SAFE_NO_PAD.decode(sig_b64) {
             let (order_hex, comp) = match alg.as_str() {
                 "ES256" => (P256_ORDER_HEX, 32usize),
+                "ES256K" => (SECP256K1_ORDER_HEX, 32),
                 "ES384" => (P384_ORDER_HEX, 48),
                 _ => (P521_ORDER_HEX, 66),
             };
@@ -3236,6 +3239,55 @@ mod tests {
         assert!(
             verified,
             "high-S malleable signature should verify under OpenSSL"
+        );
+    }
+
+    #[test]
+    fn test_es256k_high_s_malleability_uses_secp256k1_order() {
+        use openssl::bn::BigNum;
+        use openssl::ec::{EcGroup, EcKey};
+        use openssl::ecdsa::EcdsaSig;
+        use openssl::hash::{hash, MessageDigest};
+        use openssl::nid::Nid;
+
+        let group = EcGroup::from_curve_name(Nid::SECP256K1).unwrap();
+        let key = EcKey::generate(&group).unwrap();
+        let header_b64 = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
+        let claims_b64 = "eyJzdWIiOiIxIn0";
+        let signing_input = format!("{header_b64}.{claims_b64}");
+        let digest = hash(MessageDigest::sha256(), signing_input.as_bytes()).unwrap();
+        let sig = EcdsaSig::sign(&digest, &key).unwrap();
+
+        fn pad32(mut value: Vec<u8>) -> Vec<u8> {
+            while value.len() < 32 {
+                value.insert(0, 0);
+            }
+            value
+        }
+        let mut raw = pad32(sig.r().to_vec());
+        raw.extend_from_slice(&pad32(sig.s().to_vec()));
+        let token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(&raw));
+
+        let payloads = generate_sig_malleability_payload(&token).unwrap();
+        let verified = payloads.iter().any(|payload| {
+            let parts: Vec<&str> = payload.split('.').collect();
+            if parts.len() != 3 {
+                return false;
+            }
+            let signature = match URL_SAFE_NO_PAD.decode(parts[2]) {
+                Ok(signature) if signature.len() == 64 && signature != raw => signature,
+                _ => return false,
+            };
+            let r = BigNum::from_slice(&signature[..32]).unwrap();
+            let s = BigNum::from_slice(&signature[32..]).unwrap();
+            EcdsaSig::from_private_components(r, s)
+                .unwrap()
+                .verify(&digest, &key)
+                .unwrap_or(false)
+        });
+        assert!(
+            verified,
+            "ES256K high-S signature should verify under OpenSSL"
         );
     }
 

@@ -93,7 +93,7 @@ jwt-hack payload "$TOKEN" --target none
 |--------|--------------|
 | `empty_sig` | Strip the signature while keeping the original `alg`. |
 | `psychic` | ECDSA all-zero "psychic" signature (CVE-2022-21449). |
-| `sig_malleability` | ECDSA high-S (`s' = n - s`), a DER-encoded signature, and structural probes (all-zero, truncated, trailing-byte-extended). |
+| `sig_malleability` | ECDSA high-S (`s' = n - s`) for ES256/384/512 and ES256K, a DER-encoded signature, and structural probes (all-zero, truncated, trailing-byte-extended). |
 
 ### Claims (token body)
 
