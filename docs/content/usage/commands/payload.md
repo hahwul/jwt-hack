@@ -73,7 +73,7 @@ jwt-hack payload "$TOKEN" --target none
 |--------|--------------|
 | `jku` | Rewrite the `jku` header to attacker-controlled JWKS. Needs `--jwk-attack`; with `--jwk-trust`, also probes userinfo, CRLF, trusted-host prefix, and query-string allowlist mistakes. |
 | `x5u` | Same, for the `x5u` certificate URL. Needs `--jwk-attack`; with `--jwk-trust`, also probes userinfo, CRLF, trusted-host prefix, and query-string allowlist mistakes. |
-| `ssrf` | `jku`/`x5u` SSRF probe URLs (internal hosts, cloud metadata) without needing `--jwk-attack`. |
+| `ssrf` | `jku`/`x5u` SSRF probe URLs for internal hosts and cloud metadata, including alternate numeric IPv4 and IPv4-mapped IPv6 loopback forms, without needing `--jwk-attack`. |
 
 ### Header tricks
 
