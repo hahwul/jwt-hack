@@ -1582,6 +1582,33 @@ pub fn generate_jwe_probe_payload(token: &str) -> Result<Vec<String>> {
         payloads.push(jwe_probe_token(&header, &dummy_ek, claims_ct)?);
     }
 
+    // PBES2 parameter type/range confusion. RFC 7518 requires `p2c` to be a
+    // positive integer and `p2s` to be a base64url-encoded salt.
+    for p2c in [
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!("1000000"),
+        json!(null),
+    ] {
+        let header = json!({
+            "alg": "PBES2-HS256+A128KW",
+            "enc": "A128GCM",
+            "p2s": p2s,
+            "p2c": p2c,
+        });
+        payloads.push(jwe_probe_token(&header, &dummy_ek, claims_ct)?);
+    }
+    for p2s in [json!(""), json!("%%%"), json!(null), json!(16)] {
+        let header = json!({
+            "alg": "PBES2-HS256+A128KW",
+            "enc": "A128GCM",
+            "p2s": p2s,
+            "p2c": 1,
+        });
+        payloads.push(jwe_probe_token(&header, &dummy_ek, claims_ct)?);
+    }
+
     // --- alg:dir direct-key confusion (empty encrypted_key segment) ---
     for enc in ["A128GCM", "A256GCM", "A128CBC-HS256"] {
         let header = json!({ "alg": "dir", "enc": enc });
@@ -3297,6 +3324,8 @@ mod tests {
         assert!(!payloads.is_empty());
 
         let mut saw_pbes2_dos = false;
+        let mut saw_malformed_p2c = false;
+        let mut saw_malformed_p2s = false;
         let mut saw_dir_empty_ek = false;
         let mut saw_invalid_curve = false;
 
@@ -3312,6 +3341,16 @@ mod tests {
                 {
                     saw_pbes2_dos = true;
                 }
+                if hdr.get("alg").and_then(|a| a.as_str()) == Some("PBES2-HS256+A128KW")
+                    && hdr.get("p2c").is_some_and(|value| !value.is_u64())
+                {
+                    saw_malformed_p2c = true;
+                }
+                if hdr.get("alg").and_then(|a| a.as_str()) == Some("PBES2-HS256+A128KW")
+                    && hdr.get("p2s").is_some_and(|value| !value.is_string())
+                {
+                    saw_malformed_p2s = true;
+                }
                 if hdr.get("alg").and_then(|a| a.as_str()) == Some("dir") && segs[1].is_empty() {
                     saw_dir_empty_ek = true;
                 }
@@ -3323,6 +3362,8 @@ mod tests {
             }
         }
         assert!(saw_pbes2_dos, "expected PBES2 p2c=100000000 DoS probe");
+        assert!(saw_malformed_p2c, "expected malformed p2c type probes");
+        assert!(saw_malformed_p2s, "expected malformed p2s type probes");
         assert!(
             saw_dir_empty_ek,
             "expected alg:dir with empty encrypted_key"
@@ -3339,7 +3380,7 @@ mod tests {
 
         let gcm = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
         let gcm_probes = generate_jwe_probe_payload(gcm).expect("GCM JWE probes");
-        assert_eq!(gcm_probes.len(), 16, "GCM must not get CBC oracle probes");
+        assert_eq!(gcm_probes.len(), 25, "GCM must not get CBC oracle probes");
         assert!(!gcm_probes.contains(&gcm.to_string()));
     }
 
