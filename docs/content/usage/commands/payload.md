@@ -83,7 +83,7 @@ jwt-hack payload "$TOKEN" --target none
 | `crit` | Unknown, missing, empty, duplicated, and malformed `crit` entries that probe verifiers which mishandle the required string array. |
 | `b64` | RFC 7797 `b64: false` variants, including raw-payload compact and Flattened JSON serializations signed over the unencoded claims bytes. |
 | `zip` | `zip` compression variants plus a decompression-bomb probe. |
-| `typ_confusion` | `typ` set to other media types. |
+| `typ_confusion` | `typ` set to JWT, access-token, ID-token, and security-event media-type variants, plus malformed casing and suffixes. |
 | `dup_key` | Duplicate JSON keys (`alg`/`typ`/`kid`/`crit`/`jku`/`x5u`) in the header, built as raw JSON so dedup does not collapse them. |
 | `nested` | Nested JWT via `cty: JWT`. |
 | `header_quirks` | BOM, whitespace, padded base64url segments, and trailing-junk variations. |

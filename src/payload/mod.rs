@@ -761,6 +761,10 @@ pub fn generate_typ_confusion_payload(token: &str) -> Result<Vec<String>> {
         (Some("JOSE"), "HS256"),
         (Some("JOSE+JSON"), "HS256"),
         (Some("application/jwt"), "HS256"),
+        (Some("application/at+jwt"), "HS256"),
+        (Some("application/id-token+jwt"), "HS256"),
+        (Some("application/secevent+jwt"), "HS256"),
+        (Some("application/jwt;charset=utf-8"), "HS256"),
         (Some("jwt"), "HS256"),         // lowercase
         (Some("JWT\u{0000}"), "HS256"), // trailing NUL
     ];
@@ -3029,6 +3033,8 @@ mod tests {
             })
             .collect();
         assert!(typ_values.contains(&Some("at+jwt".to_string())));
+        assert!(typ_values.contains(&Some("application/at+jwt".to_string())));
+        assert!(typ_values.contains(&Some("application/id-token+jwt".to_string())));
         assert!(typ_values.contains(&Some("JOSE".to_string())));
         assert!(typ_values.contains(&None), "one variant must omit typ");
     }
