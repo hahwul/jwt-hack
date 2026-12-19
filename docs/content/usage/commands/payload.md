@@ -63,7 +63,8 @@ jwt-hack payload "$TOKEN" --target none
 | `jwk_embed` | Embed an attacker RSA `jwk` in the header and sign with the matching private key. |
 | `jwk_embed_ec` | Same, EC key, signed ES256. |
 | `x5c` | Inject an `x5c` certificate chain header. |
-| `x5c_signed` | Self-signed cert in `x5c` with a matching signature; verifiers that trust `x5c[0]` accept it. |
+| `x5t` | Probe `x5t`/`x5t#S256` certificate-thumbprint key selection, including malformed and conflicting values. |
+| `x5c_signed` | Self-signed cert in `x5c` with matching `x5t`/`x5t#S256` thumbprints and signature; verifiers that trust `x5c[0]` accept it. |
 
 ### URL / SSRF
 

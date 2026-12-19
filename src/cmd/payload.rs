@@ -148,6 +148,15 @@ fn generate_payloads(
         }
     }
 
+    if should_generate_all || targets.contains("x5t") {
+        if let Ok(payloads) = crate::payload::generate_x5t_payload(token) {
+            for payload in payloads {
+                println!("\n{}", theme::subsection_line("x5t Certificate Thumbprint"));
+                println!("  {payload}");
+            }
+        }
+    }
+
     if should_generate_all || targets.contains("cty") {
         if let Ok(payloads) = crate::payload::generate_cty_payload(token) {
             for payload in payloads {
