@@ -74,6 +74,18 @@ fn generate_payloads(
     target: Option<&str>,
     public_key: Option<&str>,
 ) -> Result<()> {
+    let targets = crate::payload::parse_targets(target)?;
+    crate::payload::validate_target_compatibility(token, &targets)?;
+
+    if matches!(jwt::detect_token_type(token), jwt::TokenType::Jwe) {
+        let payloads = crate::payload::generate_jwe_probe_payload(token)?;
+        for payload in payloads {
+            println!("\n{}", theme::subsection_line("JWE / CBC Oracle Probe"));
+            println!("  {payload}");
+        }
+        return Ok(());
+    }
+
     let _ = jwt::decode(token)?;
 
     let token_parts: Vec<&str> = token.split('.').collect();
@@ -82,8 +94,6 @@ fn generate_payloads(
     }
 
     let claims_part = token_parts[1];
-
-    let targets = crate::payload::parse_targets(target)?;
 
     let should_generate_all = targets.contains("all");
 

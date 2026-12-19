@@ -67,6 +67,26 @@ fn payload_help_lists_supported_targets() {
     }
 }
 
+#[test]
+fn payload_cli_accepts_jwe_for_jwe_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
+    let output = Command::new(env!("CARGO_BIN_EXE_jwt-hack"))
+        .env("XDG_CONFIG_HOME", dir.path())
+        .args(["payload", token, "--target", "jwe"])
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("JWE / CBC Oracle Probe"));
+    assert!(stdout.contains(token), "expected the baseline JWE token");
+}
+
 #[cfg(unix)]
 #[test]
 fn native_config_path_reaches_config_loader() {

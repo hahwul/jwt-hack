@@ -75,6 +75,21 @@ pub(crate) fn parse_targets(target: Option<&str>) -> Result<std::collections::Ha
     Ok(targets)
 }
 
+/// Reject JWS-only payload categories for encrypted-token inputs.
+pub(crate) fn validate_target_compatibility(
+    token: &str,
+    targets: &std::collections::HashSet<String>,
+) -> Result<()> {
+    if matches!(
+        crate::jwt::detect_token_type(token),
+        crate::jwt::TokenType::Jwe
+    ) && (targets.contains("all") || targets.iter().any(|target| target != "jwe"))
+    {
+        anyhow::bail!("JWE input supports only the `jwe` payload target");
+    }
+    Ok(())
+}
+
 /// The three dot-separated segments of a compact JWT, borrowed from the source string.
 struct TokenParts<'a> {
     /// base64url-encoded JOSE header (first segment).
@@ -1898,6 +1913,7 @@ pub fn generate_all_payloads(
     let mut payloads = Vec::new();
 
     let targets = parse_targets(target)?;
+    validate_target_compatibility(token, &targets)?;
 
     let should_generate_all = targets.contains("all");
 
