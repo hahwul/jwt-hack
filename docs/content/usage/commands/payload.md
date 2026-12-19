@@ -103,7 +103,7 @@ Emitted as `alg: none`, so they land once a signature bypass is in hand. Re-sign
 
 | Target | What it does |
 |--------|--------------|
-| `claims_privesc` | Privilege-escalation claims: `role`, `admin`, `scope`, `groups`, and similar. |
+| `claims_privesc` | Privilege-escalation claims: `role`, `admin`, `scope`, `groups`, and JavaScript prototype-pollution keys such as `__proto__` and `constructor`. |
 | `claims_exp` | `exp`/`nbf`/`iat` manipulation, including type juggling across null, boolean, array, and object values plus claim removal. |
 | `claims_confusion` | `iss`/`aud`/`sub` confusion (array vs string, wildcards) plus duplicate `role`, `iss`, `aud`, and `sub` keys. |
 | `claim_injection` | XSS, SQLi, SSTI, log4j JNDI, path traversal, and CRLF sprayed into string-valued claims, including nested objects and arrays. |

