@@ -110,7 +110,7 @@ Emitted as `alg: none`, so they land once a signature bypass is in hand. Re-sign
 
 | Target | What it does |
 |--------|--------------|
-| `jwe` | JWE header-confusion and PBES2 iteration-count/type probes. For a CBC-encrypted JWE input, also emits ciphertext and IV mutations for padding-oracle checks; GCM inputs do not receive CBC mutations. Judge by the server's differential or latency response, not by successful decryption. |
+| `jwe` | JWE key-management/content-encryption variants and PBES2 iteration-count/type probes. For a CBC-encrypted JWE input, also emits ciphertext and IV mutations for padding-oracle checks; GCM inputs do not receive CBC mutations. Judge by the server's differential or latency response, not by successful decryption. |
 
 ## Examples
 

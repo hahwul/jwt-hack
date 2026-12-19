@@ -1628,7 +1628,14 @@ pub fn generate_jwe_probe_payload(token: &str) -> Result<Vec<String>> {
     }
 
     // --- alg:dir direct-key confusion (empty encrypted_key segment) ---
-    for enc in ["A128GCM", "A256GCM", "A128CBC-HS256"] {
+    for enc in [
+        "A128GCM",
+        "A192GCM",
+        "A256GCM",
+        "A128CBC-HS256",
+        "A192CBC-HS384",
+        "A256CBC-HS512",
+    ] {
         let header = json!({ "alg": "dir", "enc": enc });
         payloads.push(jwe_probe_token(&header, "", claims_ct)?);
     }
@@ -3369,6 +3376,7 @@ mod tests {
         let mut saw_malformed_p2s = false;
         let mut saw_dir_empty_ek = false;
         let mut saw_invalid_curve = false;
+        let mut encryption_algorithms = std::collections::HashSet::new();
 
         for p in &payloads {
             let segs: Vec<&str> = p.split('.').collect();
@@ -3395,6 +3403,9 @@ mod tests {
                 if hdr.get("alg").and_then(|a| a.as_str()) == Some("dir") && segs[1].is_empty() {
                     saw_dir_empty_ek = true;
                 }
+                if let Some(encryption) = hdr.get("enc").and_then(Value::as_str) {
+                    encryption_algorithms.insert(encryption.to_string());
+                }
                 if hdr.get("epk").is_some()
                     && hdr.get("alg").and_then(|a| a.as_str()) == Some("ECDH-ES")
                 {
@@ -3410,6 +3421,19 @@ mod tests {
             "expected alg:dir with empty encrypted_key"
         );
         assert!(saw_invalid_curve, "expected ECDH-ES epk injection probe");
+        for encryption in [
+            "A128GCM",
+            "A192GCM",
+            "A256GCM",
+            "A128CBC-HS256",
+            "A192CBC-HS384",
+            "A256CBC-HS512",
+        ] {
+            assert!(
+                encryption_algorithms.contains(encryption),
+                "missing enc variant {encryption}"
+            );
+        }
     }
 
     #[test]
@@ -3421,7 +3445,7 @@ mod tests {
 
         let gcm = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
         let gcm_probes = generate_jwe_probe_payload(gcm).expect("GCM JWE probes");
-        assert_eq!(gcm_probes.len(), 25, "GCM must not get CBC oracle probes");
+        assert_eq!(gcm_probes.len(), 28, "GCM must not get CBC oracle probes");
         assert!(!gcm_probes.contains(&gcm.to_string()));
     }
 
