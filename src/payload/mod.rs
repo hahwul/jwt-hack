@@ -1816,6 +1816,18 @@ pub fn generate_jwe_probe_payload(token: &str) -> Result<Vec<String>> {
     let epk = json!({ "kty": "EC", "crv": "P-256", "x": bad_x, "y": bad_y });
     let header = json!({ "alg": "ECDH-ES", "enc": "A128GCM", "epk": epk });
     payloads.push(jwe_probe_token(&header, "", claims_ct)?);
+    for epk in [
+        json!({ "kty": "EC", "crv": "P-256", "x": bad_x }),
+        json!({ "kty": "EC", "crv": "P-256", "y": bad_y }),
+        json!({ "kty": "RSA", "crv": "P-256", "x": bad_x, "y": bad_y }),
+        json!({ "kty": "EC", "crv": "P-384", "x": bad_x, "y": bad_y }),
+        json!({ "kty": "EC", "crv": "P-256", "x": 0, "y": false }),
+        json!("invalid"),
+        json!({}),
+    ] {
+        let header = json!({ "alg": "ECDH-ES", "enc": "A128GCM", "epk": epk });
+        payloads.push(jwe_probe_token(&header, "", claims_ct)?);
+    }
 
     // --- JWS/JWE type confusion: a 3-part JWS carrying an `enc` header ---
     {
@@ -3716,6 +3728,22 @@ mod tests {
             "expected alg:dir with empty encrypted_key"
         );
         assert!(saw_invalid_curve, "expected ECDH-ES epk injection probe");
+        assert!(
+            payloads
+                .iter()
+                .filter(|payload| {
+                    let segments: Vec<_> = payload.split('.').collect();
+                    segments.len() == 5
+                        && URL_SAFE_NO_PAD
+                            .decode(segments[0])
+                            .ok()
+                            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                            .is_some_and(|header| header.get("epk").is_some())
+                })
+                .count()
+                >= 8,
+            "expected malformed ECDH epk variants"
+        );
         for encryption in [
             "A128GCM",
             "A192GCM",
@@ -3805,7 +3833,7 @@ mod tests {
 
         let gcm = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
         let gcm_probes = generate_jwe_probe_payload(gcm).expect("GCM JWE probes");
-        assert_eq!(gcm_probes.len(), 35, "GCM must not get CBC oracle probes");
+        assert_eq!(gcm_probes.len(), 42, "GCM must not get CBC oracle probes");
         assert!(!gcm_probes.contains(&gcm.to_string()));
     }
 
