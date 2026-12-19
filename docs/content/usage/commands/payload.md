@@ -84,7 +84,7 @@ jwt-hack payload "$TOKEN" --target none
 | `b64` | RFC 7797 `b64: false` variants, including raw-payload compact and Flattened JSON serializations signed over the unencoded claims bytes. |
 | `zip` | `zip` compression variants plus a decompression-bomb probe. |
 | `typ_confusion` | `typ` set to other media types. |
-| `dup_key` | Duplicate JSON keys (`alg`/`typ`/`kid`) in the header, built as raw JSON so dedup does not collapse them. |
+| `dup_key` | Duplicate JSON keys (`alg`/`typ`/`kid`/`crit`/`jku`/`x5u`) in the header, built as raw JSON so dedup does not collapse them. |
 | `nested` | Nested JWT via `cty: JWT`. |
 | `header_quirks` | BOM, whitespace, padded base64url segments, and trailing-junk variations. |
 | `jws_json` | JWS Flattened and General JSON Serializations, including a multi-signature probe, instead of compact form. |
