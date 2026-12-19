@@ -71,3 +71,53 @@ fn verify_accepts_hyphen_prefixed_secrets() {
         assert_eq!(result["valid"], true);
     }
 }
+
+#[test]
+fn payload_json_rejects_unknown_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    let token =
+        jwt_hack::jwt::encode(&serde_json::json!({"sub":"test"}), "secret", "HS256").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_jwt-hack"))
+        .env("XDG_CONFIG_HOME", dir.path())
+        .args(["--json", "payload", &token, "--target", "none,typo"])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["success"], false);
+    assert!(result["error"]
+        .as_str()
+        .unwrap()
+        .contains("Unknown payload target(s): typo"));
+}
+
+#[test]
+fn payload_json_routes_jwe_inputs_to_jwe_probes() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIn0..ZHVtbXlfaXZfMTIzNDU2.eyJzdWIiOiJ0ZXN0In0.ZHVtbXlfdGFn";
+    let output = Command::new(env!("CARGO_BIN_EXE_jwt-hack"))
+        .env("XDG_CONFIG_HOME", dir.path())
+        .args(["--json", "payload", token, "--target", "jwe"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["success"], true);
+    assert!(result["payloads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|payload| payload == token));
+
+    let incompatible = Command::new(env!("CARGO_BIN_EXE_jwt-hack"))
+        .env("XDG_CONFIG_HOME", dir.path())
+        .args(["--json", "payload", token, "--target", "none"])
+        .output()
+        .unwrap();
+    assert_eq!(incompatible.status.code(), Some(1));
+    let error: serde_json::Value = serde_json::from_slice(&incompatible.stdout).unwrap();
+    assert!(error["error"].as_str().unwrap().contains("only the `jwe`"));
+}

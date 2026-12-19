@@ -74,6 +74,18 @@ fn generate_payloads(
     target: Option<&str>,
     public_key: Option<&str>,
 ) -> Result<()> {
+    let targets = crate::payload::parse_targets(target)?;
+    crate::payload::validate_target_compatibility(token, &targets)?;
+
+    if matches!(jwt::detect_token_type(token), jwt::TokenType::Jwe) {
+        let payloads = crate::payload::generate_jwe_probe_payload(token)?;
+        for payload in payloads {
+            println!("\n{}", theme::subsection_line("JWE / CBC Oracle Probe"));
+            println!("  {payload}");
+        }
+        return Ok(());
+    }
+
     let _ = jwt::decode(token)?;
 
     let token_parts: Vec<&str> = token.split('.').collect();
@@ -82,58 +94,6 @@ fn generate_payloads(
     }
 
     let claims_part = token_parts[1];
-
-    let targets: HashSet<String> = match target {
-        Some(t) => t.split(',').map(|s| s.trim().to_lowercase()).collect(),
-        None => HashSet::from(["all".to_string()]),
-    };
-
-    let valid_targets = [
-        "all",
-        "none",
-        "jku",
-        "x5u",
-        "alg_confusion",
-        "kid_sql",
-        "kid_traversal",
-        "kid_predictable",
-        "x5c",
-        "x5c_signed",
-        "cty",
-        "jwk_embed",
-        "jwk_embed_ec",
-        "crit",
-        "b64",
-        "empty_sig",
-        "psychic",
-        "typ_confusion",
-        "alg_edge",
-        "ssrf",
-        "zip",
-        "dup_key",
-        "nested",
-        "jws_json",
-        "alg_family_swap",
-        "none_sig",
-        "header_quirks",
-        "kid_wildcard",
-        "claims_privesc",
-        "claims_exp",
-        "claims_confusion",
-        "jwe",
-        "sig_malleability",
-        "kid_injection",
-        "claim_injection",
-    ];
-    for t in &targets {
-        if !valid_targets.contains(&t.as_str()) && t != "all" {
-            utils::log_warning(format!(
-                "Unknown target type: '{}'. Valid types are: {}",
-                t,
-                valid_targets.join(", ")
-            ));
-        }
-    }
 
     let should_generate_all = targets.contains("all");
 
@@ -183,6 +143,15 @@ fn generate_payloads(
         if let Ok(payloads) = crate::payload::generate_x5c_payload(token) {
             for payload in payloads {
                 println!("\n{}", theme::subsection_line("x5c Header Injection"));
+                println!("  {payload}");
+            }
+        }
+    }
+
+    if should_generate_all || targets.contains("x5t") {
+        if let Ok(payloads) = crate::payload::generate_x5t_payload(token) {
+            for payload in payloads {
+                println!("\n{}", theme::subsection_line("x5t Certificate Thumbprint"));
                 println!("  {payload}");
             }
         }
@@ -361,13 +330,25 @@ fn generate_payloads(
         }
     }
 
+    if should_generate_all || targets.contains("jwk_embed_oct") {
+        match crate::payload::generate_jwk_embed_oct_payload(token) {
+            Ok(payload) => {
+                println!(
+                    "\n{}",
+                    theme::subsection_line("jwk Embedded Header OCT (signed HS256)")
+                );
+                println!("  {payload}");
+            }
+            Err(e) => {
+                utils::log_warning(format!("Failed to generate jwk_embed_oct payload: {e}"));
+            }
+        }
+    }
+
     if should_generate_all || targets.contains("jws_json") {
         if let Ok(payloads) = crate::payload::generate_jws_json_payload(token) {
             for payload in payloads {
-                println!(
-                    "\n{}",
-                    theme::subsection_line("JWS Flattened JSON Serialization")
-                );
+                println!("\n{}", theme::subsection_line("JWS JSON Serialization"));
                 println!("  {payload}");
             }
         }
@@ -462,7 +443,7 @@ fn generate_payloads(
             for payload in payloads {
                 println!(
                     "\n{}",
-                    theme::subsection_line("JWE Header Confusion / PBES2 DoS Probe")
+                    theme::subsection_line("JWE Header / PBES2 / CBC Oracle Probe")
                 );
                 println!("  {payload}");
             }
@@ -561,6 +542,8 @@ fn generate_url_payloads(
         "Z-Separator Bypass",
         "@-Separator Bypass",
         "CRLF Injection",
+        "Trusted-Host Prefix Bypass",
+        "Trusted-Host Query Bypass",
     ];
 
     for key_type in key_types {
