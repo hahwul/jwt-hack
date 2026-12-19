@@ -314,10 +314,7 @@ fn generate_payloads(
     if should_generate_all || targets.contains("jws_json") {
         if let Ok(payloads) = crate::payload::generate_jws_json_payload(token) {
             for payload in payloads {
-                println!(
-                    "\n{}",
-                    theme::subsection_line("JWS Flattened JSON Serialization")
-                );
+                println!("\n{}", theme::subsection_line("JWS JSON Serialization"));
                 println!("  {payload}");
             }
         }

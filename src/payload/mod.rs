@@ -1006,8 +1006,9 @@ pub fn generate_jwk_embed_ec_payload(token: &str) -> Result<String> {
 /// validation paths. Three variants: passthrough of the original parts, a
 /// downgrade where `protected` carries `alg: none` (signature kept as the
 /// original bytes, which a `none`-honouring lib will not actually verify),
-/// and a Flattened variant that adds an unprotected `header` with `alg: none`
-/// alongside the original `protected` header.
+/// a Flattened variant that adds an unprotected `header` with `alg: none`
+/// alongside the original `protected` header, and General JSON Serialization
+/// variants with one or multiple signature entries.
 pub fn generate_jws_json_payload(token: &str) -> Result<Vec<String>> {
     let TokenParts {
         header_b64: original_header,
@@ -1040,7 +1041,7 @@ pub fn generate_jws_json_payload(token: &str) -> Result<Vec<String>> {
         .unwrap(),
     );
 
-    // General serialization variant with an unprotected header carrying alg=none.
+    // Flattened serialization with conflicting protected/unprotected alg values.
     payloads.push(
         serde_json::to_string(&json!({
             "protected": original_header,
@@ -1051,7 +1052,38 @@ pub fn generate_jws_json_payload(token: &str) -> Result<Vec<String>> {
         .unwrap(),
     );
 
-    info!("Generated JWS Flattened JSON serialization payloads");
+    // General JWS JSON Serialization with a single signature entry.
+    payloads.push(
+        serde_json::to_string(&json!({
+            "payload": claims_part,
+            "signatures": [{
+                "protected": original_header,
+                "signature": original_sig,
+            }],
+        }))
+        .unwrap(),
+    );
+
+    // Multi-signature form: retain the source signature and add an alg=none
+    // signature to probe how a verifier handles mixed-signature policies.
+    payloads.push(
+        serde_json::to_string(&json!({
+            "payload": claims_part,
+            "signatures": [
+                {
+                    "protected": original_header,
+                    "signature": original_sig,
+                },
+                {
+                    "protected": none_b64,
+                    "signature": "",
+                },
+            ],
+        }))
+        .unwrap(),
+    );
+
+    info!("Generated JWS Flattened and General JSON serialization payloads");
     Ok(payloads)
 }
 
@@ -2806,14 +2838,29 @@ mod tests {
     #[test]
     fn test_generate_jws_json_payload_is_valid_json_with_required_fields() {
         let payloads = generate_jws_json_payload(DUMMY_TOKEN).expect("json ok");
-        assert!(payloads.len() >= 2);
+        assert!(payloads.len() >= 5);
         for p in &payloads {
             let v: Value = serde_json::from_str(p).expect("must be valid JSON");
             let obj = v.as_object().expect("must be JSON object");
-            assert!(obj.contains_key("protected"));
             assert!(obj.contains_key("payload"));
-            assert!(obj.contains_key("signature"));
+            let flattened = obj.contains_key("protected") && obj.contains_key("signature");
+            let general = obj.get("signatures").and_then(Value::as_array).is_some();
+            assert!(
+                flattened || general,
+                "expected flattened or general JWS JSON"
+            );
         }
+
+        let multi_signature = payloads.iter().any(|p| {
+            serde_json::from_str::<Value>(p)
+                .ok()
+                .and_then(|v| v.get("signatures").and_then(Value::as_array).cloned())
+                .is_some_and(|signatures| signatures.len() == 2)
+        });
+        assert!(
+            multi_signature,
+            "expected a two-signature general serialization"
+        );
     }
 
     #[test]
