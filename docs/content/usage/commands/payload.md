@@ -47,7 +47,7 @@ jwt-hack payload "$TOKEN" --target none
 |--------|--------------|
 | `none` | `alg` set to `none`/`NonE`/`NONE` with an empty signature: the classic signature strip. |
 | `alg_confusion` | Downgrade RS/PS/ES/EdDSA to the matching HS family. With `--public-key`, forges a fully signed HS token (public key bytes as the secret, across common PEM byte-normalizations); without it, emits the unsigned downgrade header plus a `none` variant. |
-| `alg_edge` | Edge-case `alg` values that stress loose header parsers. |
+| `alg_edge` | Missing, null, boolean, numeric, object, whitespace, case, and array `alg` values that stress loose header parsers. |
 | `alg_family_swap` | Cross-family swap (PS<->RS, ES family) while keeping `kid` so the server still resolves the same key. |
 | `none_sig` | `alg: none` but with a non-empty signature, for verifiers that only string-match the alg. |
 
@@ -78,7 +78,7 @@ jwt-hack payload "$TOKEN" --target none
 | Target | What it does |
 |--------|--------------|
 | `cty` | `cty` content-type values aimed at XXE and deserialization sinks. |
-| `crit` | `crit` header listing unknown params, to bypass verifiers that ignore it. |
+| `crit` | Unknown, empty, duplicated, and malformed `crit` values that probe verifiers which mishandle the required string array. |
 | `b64` | RFC 7797 `b64: false` unencoded-payload variants. |
 | `zip` | `zip` compression variants plus a decompression-bomb probe. |
 | `typ_confusion` | `typ` set to other media types. |
