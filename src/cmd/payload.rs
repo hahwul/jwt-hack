@@ -412,7 +412,7 @@ fn generate_payloads(
             for payload in payloads {
                 println!(
                     "\n{}",
-                    theme::subsection_line("JWE Header Confusion / PBES2 DoS Probe")
+                    theme::subsection_line("JWE Header / PBES2 / CBC Oracle Probe")
                 );
                 println!("  {payload}");
             }
