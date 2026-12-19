@@ -172,7 +172,7 @@ pub enum Commands {
         #[arg(long, default_value = "https")]
         jwk_protocol: String,
 
-        /// Target payload types (comma-separated: all,none,jku,x5u,ssrf,alg_confusion,alg_edge,kid_sql,kid_traversal,kid_predictable,x5c,x5c_signed,cty,jwk_embed,crit,b64,empty_sig,psychic,typ_confusion,zip,claims_privesc,claims_exp,claims_confusion,jwe,sig_malleability,kid_injection,claim_injection)
+        /// Target payload types (comma-separated: all,none,jku,x5u,alg_confusion,kid_sql,kid_traversal,kid_predictable,x5c,x5c_signed,cty,jwk_embed,jwk_embed_ec,crit,b64,empty_sig,psychic,typ_confusion,alg_edge,ssrf,zip,dup_key,nested,jws_json,alg_family_swap,none_sig,header_quirks,kid_wildcard,claims_privesc,claims_exp,claims_confusion,jwe,sig_malleability,kid_injection,claim_injection)
         #[arg(long, default_value = "all")]
         target: Option<String>,
 

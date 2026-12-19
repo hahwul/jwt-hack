@@ -4,6 +4,77 @@ use log::info;
 use serde_json::json;
 use zeroize::Zeroize;
 
+/// Payload categories accepted by both the library API and CLI.
+pub(crate) const PAYLOAD_TARGETS: &[&str] = &[
+    "all",
+    "none",
+    "jku",
+    "x5u",
+    "alg_confusion",
+    "kid_sql",
+    "kid_traversal",
+    "kid_predictable",
+    "x5c",
+    "x5c_signed",
+    "cty",
+    "jwk_embed",
+    "jwk_embed_ec",
+    "crit",
+    "b64",
+    "empty_sig",
+    "psychic",
+    "typ_confusion",
+    "alg_edge",
+    "ssrf",
+    "zip",
+    "dup_key",
+    "nested",
+    "jws_json",
+    "alg_family_swap",
+    "none_sig",
+    "header_quirks",
+    "kid_wildcard",
+    "claims_privesc",
+    "claims_exp",
+    "claims_confusion",
+    "jwe",
+    "sig_malleability",
+    "kid_injection",
+    "claim_injection",
+];
+
+/// Normalize and validate a comma-separated target list.
+pub(crate) fn parse_targets(target: Option<&str>) -> Result<std::collections::HashSet<String>> {
+    let targets: std::collections::HashSet<String> = match target {
+        Some(target) => target
+            .split(',')
+            .map(|value| value.trim().to_lowercase())
+            .filter(|value| !value.is_empty())
+            .collect(),
+        None => std::collections::HashSet::from(["all".to_string()]),
+    };
+
+    if targets.is_empty() {
+        anyhow::bail!("At least one payload target must be specified");
+    }
+
+    let mut unknown: Vec<_> = targets
+        .iter()
+        .filter(|value| !PAYLOAD_TARGETS.contains(&value.as_str()))
+        .cloned()
+        .collect();
+    if !unknown.is_empty() {
+        unknown.sort();
+        anyhow::bail!(
+            "Unknown payload target(s): {}. Supported targets: {}",
+            unknown.join(", "),
+            PAYLOAD_TARGETS.join(", ")
+        );
+    }
+
+    Ok(targets)
+}
+
 /// The three dot-separated segments of a compact JWT, borrowed from the source string.
 struct TokenParts<'a> {
     /// base64url-encoded JOSE header (first segment).
@@ -1700,10 +1771,7 @@ pub fn generate_all_payloads(
 ) -> Result<Vec<String>> {
     let mut payloads = Vec::new();
 
-    let targets: std::collections::HashSet<String> = match target {
-        Some(t) => t.split(',').map(|s| s.trim().to_lowercase()).collect(),
-        None => std::collections::HashSet::from(["all".to_string()]),
-    };
+    let targets = parse_targets(target)?;
 
     let should_generate_all = targets.contains("all");
 
@@ -2164,6 +2232,40 @@ mod tests {
             let header = get_header_from_token(p).unwrap();
             header.get("alg").unwrap().as_str().unwrap().to_lowercase() == "none"
         }));
+    }
+
+    #[test]
+    fn test_every_registered_target_has_a_generator() {
+        for target in PAYLOAD_TARGETS
+            .iter()
+            .copied()
+            .filter(|target| *target != "all")
+        {
+            let payloads = generate_all_payloads(
+                DUMMY_TOKEN,
+                None,
+                Some("attacker.example"),
+                "https",
+                Some(target),
+                None,
+            )
+            .unwrap_or_else(|error| panic!("target {target} failed: {error}"));
+            assert!(
+                !payloads.is_empty(),
+                "registered target {target} must dispatch to a generator"
+            );
+        }
+    }
+
+    #[test]
+    fn test_target_parser_rejects_unknown_and_empty_targets() {
+        let error =
+            generate_all_payloads(DUMMY_TOKEN, None, None, "https", Some("none,typo"), None)
+                .expect_err("unknown target must not silently return partial output");
+        assert!(error.to_string().contains("typo"));
+
+        assert!(parse_targets(Some(" , ")).is_err());
+        assert!(parse_targets(Some(" NONE ")).unwrap().contains("none"));
     }
 
     #[test]

@@ -83,57 +83,7 @@ fn generate_payloads(
 
     let claims_part = token_parts[1];
 
-    let targets: HashSet<String> = match target {
-        Some(t) => t.split(',').map(|s| s.trim().to_lowercase()).collect(),
-        None => HashSet::from(["all".to_string()]),
-    };
-
-    let valid_targets = [
-        "all",
-        "none",
-        "jku",
-        "x5u",
-        "alg_confusion",
-        "kid_sql",
-        "kid_traversal",
-        "kid_predictable",
-        "x5c",
-        "x5c_signed",
-        "cty",
-        "jwk_embed",
-        "jwk_embed_ec",
-        "crit",
-        "b64",
-        "empty_sig",
-        "psychic",
-        "typ_confusion",
-        "alg_edge",
-        "ssrf",
-        "zip",
-        "dup_key",
-        "nested",
-        "jws_json",
-        "alg_family_swap",
-        "none_sig",
-        "header_quirks",
-        "kid_wildcard",
-        "claims_privesc",
-        "claims_exp",
-        "claims_confusion",
-        "jwe",
-        "sig_malleability",
-        "kid_injection",
-        "claim_injection",
-    ];
-    for t in &targets {
-        if !valid_targets.contains(&t.as_str()) && t != "all" {
-            utils::log_warning(format!(
-                "Unknown target type: '{}'. Valid types are: {}",
-                t,
-                valid_targets.join(", ")
-            ));
-        }
-    }
+    let targets = crate::payload::parse_targets(target)?;
 
     let should_generate_all = targets.contains("all");
 

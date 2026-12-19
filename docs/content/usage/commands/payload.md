@@ -134,5 +134,5 @@ jwt-hack payload "$TOKEN" --target all > payloads.txt
 
 ## Notes
 
-- An unknown `--target` prints a warning and is skipped; the valid list is printed with it.
+- An unknown `--target` returns an error listing the supported targets, including in JSON mode.
 - `jku`/`x5u`/`ssrf` only produce output when relevant; `jku` and `x5u` need `--jwk-attack` or they are skipped with a warning.
