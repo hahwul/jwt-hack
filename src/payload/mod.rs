@@ -1648,8 +1648,14 @@ fn jwe_probe_token(
     ciphertext: &str,
 ) -> Result<String> {
     let ph = general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_string(protected)?.as_bytes());
-    let iv = general_purpose::URL_SAFE_NO_PAD.encode([0u8; 12]);
-    let tag = general_purpose::URL_SAFE_NO_PAD.encode([0u8; 16]);
+    let (iv_len, tag_len) = match protected.get("enc").and_then(serde_json::Value::as_str) {
+        Some("A128CBC-HS256") => (16, 16),
+        Some("A192CBC-HS384") => (16, 24),
+        Some("A256CBC-HS512") => (16, 32),
+        _ => (12, 16),
+    };
+    let iv = general_purpose::URL_SAFE_NO_PAD.encode(vec![0u8; iv_len]);
+    let tag = general_purpose::URL_SAFE_NO_PAD.encode(vec![0u8; tag_len]);
     Ok(format!("{ph}.{encrypted_key}.{iv}.{ciphertext}.{tag}"))
 }
 
@@ -3618,6 +3624,40 @@ mod tests {
                 encryption_algorithms.contains(encryption),
                 "missing enc variant {encryption}"
             );
+        }
+
+        let expected_lengths = [
+            ("A128GCM", 12, 16),
+            ("A192GCM", 12, 16),
+            ("A256GCM", 12, 16),
+            ("A128CBC-HS256", 16, 16),
+            ("A192CBC-HS384", 16, 24),
+            ("A256CBC-HS512", 16, 32),
+        ];
+        for payload in &payloads {
+            let segments: Vec<_> = payload.split('.').collect();
+            if segments.len() != 5 {
+                continue;
+            }
+            let header: Value = serde_json::from_slice(
+                &URL_SAFE_NO_PAD.decode(segments[0]).expect("header base64"),
+            )
+            .expect("header JSON");
+            if let Some((_, expected_iv, expected_tag)) = expected_lengths
+                .iter()
+                .find(|(enc, _, _)| header.get("enc").and_then(Value::as_str) == Some(*enc))
+            {
+                assert_eq!(
+                    URL_SAFE_NO_PAD.decode(segments[2]).unwrap().len(),
+                    *expected_iv,
+                    "incorrect IV length for {payload}"
+                );
+                assert_eq!(
+                    URL_SAFE_NO_PAD.decode(segments[4]).unwrap().len(),
+                    *expected_tag,
+                    "incorrect tag length for {payload}"
+                );
+            }
         }
     }
 
