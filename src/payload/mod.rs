@@ -1148,6 +1148,7 @@ pub fn generate_alg_family_swap_payload(token: &str) -> Result<Vec<String>> {
         "ES256" => &["ES384", "ES512", "ES256K"],
         "ES384" => &["ES256", "ES512", "ES256K"],
         "ES512" => &["ES256", "ES384", "ES256K"],
+        "ES256K" => &["ES256", "ES384", "ES512"],
         // For HMAC sources, swap within HMAC family — useful for hash-size confusion.
         "HS256" => &["HS384", "HS512"],
         "HS384" => &["HS256", "HS512"],
@@ -3015,6 +3016,21 @@ mod tests {
             })
             .collect();
         assert!(algs.iter().any(|a| a == "HS384" || a == "HS512"));
+    }
+
+    #[test]
+    fn test_es256k_family_swaps_cover_other_ecdsa_variants() {
+        let header = json!({ "alg": "ES256K", "typ": "JWT" });
+        let header_b64 = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap());
+        let token = format!("{header_b64}.eyJzdWIiOiJ4In0.signature");
+        let payloads = generate_alg_family_swap_payload(&token).expect("ES256K swaps");
+        let algorithms: Vec<_> = payloads
+            .iter()
+            .filter_map(|payload| get_header_from_token(payload))
+            .filter_map(|header| header.get("alg").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+
+        assert_eq!(algorithms, ["ES256", "ES384", "ES512"]);
     }
 
     #[test]
