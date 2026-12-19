@@ -39,6 +39,34 @@ fn shell_requires_a_terminal_and_leaves_piped_stdout_empty() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("requires an interactive terminal"));
 }
 
+#[test]
+fn payload_help_lists_supported_targets() {
+    let output = Command::new(env!("CARGO_BIN_EXE_jwt-hack"))
+        .arg("payload")
+        .arg("--help")
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let help = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for target in [
+        "jwk_embed_ec",
+        "dup_key",
+        "nested",
+        "jws_json",
+        "alg_family_swap",
+        "none_sig",
+        "header_quirks",
+        "kid_wildcard",
+    ] {
+        assert!(help.contains(target), "missing {target} from payload help");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn native_config_path_reaches_config_loader() {
