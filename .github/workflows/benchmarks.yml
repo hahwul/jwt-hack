@@ -23,7 +23,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Run benchmarks
         run: cargo bench --bench jwt_benchmarks -- --output-format bencher | tee output.txt
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: benchmark-results
           path: output.txt
