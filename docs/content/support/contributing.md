@@ -8,7 +8,7 @@ Patches, bug reports, and new attack ideas are all welcome. This page is the sho
 
 ## Set up
 
-You need Rust and Cargo (latest stable). [Just](https://github.com/casey/just) is optional but it wraps the common tasks:
+You need Rust and Cargo (latest stable). [Just](https://github.com/hahwul/ruto) is optional but it wraps the common tasks:
 
 ```bash
 cargo install just
@@ -21,12 +21,12 @@ git checkout -b fix-the-thing
 ## Build and test
 
 ```bash
-just dev    # debug build
-just test   # cargo test + clippy + fmt --check + doc
-just fix    # format and auto-fix lints
+ruto dev    # debug build
+ruto test   # cargo test + clippy + fmt --check + doc
+ruto fix    # format and auto-fix lints
 ```
 
-`just test` runs everything CI runs, so if it passes locally the pull request should too. To run only part of it:
+`ruto test` runs everything CI runs, so if it passes locally the pull request should too. To run only part of it:
 
 ```bash
 cargo test                       # unit tests
@@ -38,7 +38,7 @@ cargo fmt --check                # format check
 
 ## Before you open a PR
 
-- `just test` is clean.
+- `ruto test` is clean.
 - New behavior has tests covering it.
 - Docs are updated if a flag or command changed.
 - Commit messages say what changed in the present tense, and reference an issue when there is one (for example `Fix #123: reject empty kid`).
