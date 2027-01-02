@@ -1,52 +1,47 @@
-alias b := build
-alias d := dev
-alias ds := docs-serve
-alias t := test
-alias vc := version-check
-alias vu := version-update
-
-# List available tasks.
-default:
-    @just --list
-
+# @group build
+# @alias b
 # Build release binary.
-[group('build')]
 build:
     cargo build --release
 
+# @group build
+# @alias d
 # Build debug binary.
-[group('build')]
 dev:
     cargo build
 
+# @group documents
+# @alias ds
 # Serve docs site locally.
-[group('documents')]
 docs-serve:
     hwaro serve -i docs --base-url="http://localhost:3000"
 
+# @group documents
 # Install docs dependencies (macOS).
-[group('documents')]
 docs-dependencies:
     brew install hahwul/hwaro/hwaro
 
+# @group development
 # Format and auto-fix lints.
-[group('development')]
 fix:
     cargo fmt
     cargo clippy --fix --allow-dirty
 
+# @group release
+# @alias vc
 # Report jwt-hack version across Cargo.toml, Cargo.lock, snap, aur, docs, README.
-[group('release')]
 version-check:
     crystal run scripts/version_check.cr
 
+# @group release
+# @alias vu
 # Bump jwt-hack version in lockstep across all version-bearing files (incl. docs/README).
-[group('release')]
 version-update:
     crystal run scripts/version_update.cr
 
+# @group test
+# @alias t
 # Run tests, lints, format and doc checks.
-[group('test')]
 test:
     cargo test
     cargo clippy -- --deny warnings
@@ -54,12 +49,12 @@ test:
     cargo fmt --check
     cargo doc --workspace --all-features --no-deps --document-private-items
 
+# @group test
 # Run criterion performance benchmarks.
-[group('test')]
 bench:
     cargo bench
 
-# Run a cargo-fuzz target (requires nightly + cargo-fuzz). Usage: just fuzz jwt_decode
-[group('test')]
-fuzz target="jwt_decode" time="60":
-    cargo +nightly fuzz run {{target}} -- -max_total_time={{time}}
+# @group test
+# Run a cargo-fuzz target. Pass -- TARGET SECONDS.
+fuzz:
+    cargo +nightly fuzz run "${1-jwt_decode}" -- "-max_total_time=${2-60}"

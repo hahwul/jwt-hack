@@ -14,37 +14,37 @@ Always reference these instructions first and fallback to search or bash command
   ```
 - Install Just task runner:
   ```bash
-  cargo install just
+  brew install hahwul/ruto/ruto
   ```
 
 ### Build Commands
 - **CRITICAL**: Set timeouts to 120+ seconds for all build commands. NEVER CANCEL builds.
-- Development build: `just dev` or `cargo build` -- takes 75 seconds on first build with dependencies, 18 seconds on subsequent builds. NEVER CANCEL. Set timeout to 120+ seconds.
-- Release build: `just build` or `cargo build --release` -- takes 47 seconds. NEVER CANCEL. Set timeout to 90+ seconds.
+- Development build: `ruto dev` or `cargo build` -- takes 75 seconds on first build with dependencies, 18 seconds on subsequent builds. NEVER CANCEL. Set timeout to 120+ seconds.
+- Release build: `ruto build` or `cargo build --release` -- takes 47 seconds. NEVER CANCEL. Set timeout to 90+ seconds.
 - Quick check (no build): `cargo check` -- takes 15 seconds. Good for fast compilation verification.
 - Clean build: `cargo clean` followed by build commands.
 - Quick recompile after changes: `cargo build` -- takes 3-5 seconds for incremental builds.
 
 ### Testing
-- Run full test suite: `just test` -- takes 17 seconds. NEVER CANCEL. Set timeout to 60+ seconds.
+- Run full test suite: `ruto test` -- takes 17 seconds. NEVER CANCEL. Set timeout to 60+ seconds.
 - This runs: `cargo test`, `cargo clippy`, `cargo fmt --check`, and `cargo doc`
 - Unit tests only: `cargo test` -- takes 3-5 seconds.
 - Lint only: `cargo clippy -- --deny warnings`
 - Format check: `cargo fmt --check`
-- Format code: `just fix` or `cargo fmt`
+- Format code: `ruto fix` or `cargo fmt`
 
 ### Benchmarks and Fuzzing
-- Run performance benchmarks (criterion): `just bench` or `cargo bench`
+- Run performance benchmarks (criterion): `ruto bench` or `cargo bench`
   - Covers encode, decode, verify, and cracking (dictionary + brute force).
   - CI tracks results against a baseline via `.github/workflows/benchmarks.yml`.
 - Run a fuzz target (requires nightly + `cargo install cargo-fuzz`):
-  - `just fuzz jwt_decode` (or `jwe_decode`, `header_parsing`)
+  - `ruto fuzz -- jwt_decode` (or `jwe_decode`, `header_parsing`)
   - `cargo +nightly fuzz run <target> -- -max_total_time=60`
   - Fuzz targets live in `fuzz/fuzz_targets/`; scheduled/manual CI is in `.github/workflows/fuzz.yml`.
 
 ### Development Tasks
-- List available Just commands: `just --list`
-- Format and fix linting: `just fix`
+- List available Ruto tasks: `ruto --list`
+- Format and fix linting: `ruto fix`
 - Build documentation: `cargo doc --workspace --all-features --no-deps --document-private-items`
 
 ## Validation Scenarios
@@ -53,7 +53,7 @@ Always reference these instructions first and fallback to search or bash command
 
 1. **Build and Test Validation**:
    ```bash
-   just dev && just test
+   ruto dev && ruto test
    ```
 
 2. **Core Functionality Testing**:
@@ -118,14 +118,14 @@ cargo test
 │   ├── jwt.txt             # Sample JWT token
 │   └── wordlist.txt        # Sample wordlist for cracking
 ├── Cargo.toml              # Rust project configuration
-├── justfile                # Task automation scripts
+├── Rutofile                # Task automation scripts
 ├── Dockerfile              # Container build definition
 └── .github/workflows/      # CI/CD pipelines
 ```
 
 ### Configuration Files
 - `Cargo.toml`: Dependencies, build configuration, binary definition
-- `justfile`: Task automation (build, test, dev, fix commands)
+- `Rutofile`: Task automation (build, test, dev, fix commands)
 - `.github/workflows/ci.yml`: CI pipeline (builds on Ubuntu/macOS/Windows)
 
 ## Common Development Patterns
@@ -153,7 +153,7 @@ cargo test
 
 ### Build Issues
 - **"cargo command not found"**: Install Rust toolchain with rustup
-- **"just command not found"**: Install with `cargo install just`
+- **"ruto command not found"**: Install with `brew install hahwul/ruto/ruto`
 - **Dependency resolution errors**: Delete `Cargo.lock` and rebuild
 - **Compilation errors**: Ensure using latest stable Rust version
 
@@ -188,9 +188,9 @@ All CI checks must pass before merging. The pipeline takes approximately 5-10 mi
 ### Most Common Commands
 ```bash
 # Development workflow
-just dev                    # Build for development (75s first build, 18s subsequent, timeout 120s)
-just test                   # Run all tests (17s, timeout 60s)
-just fix                    # Format and fix linting
+ruto dev                    # Build for development (75s first build, 18s subsequent, timeout 120s)
+ruto test                   # Run all tests (17s, timeout 60s)
+ruto fix                    # Format and fix linting
 
 # Manual commands
 cargo check                 # Fast compilation check (15s, timeout 30s)
